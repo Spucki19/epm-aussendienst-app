@@ -2,51 +2,92 @@ package de.epm.aussendienst
 
 import java.io.ByteArrayOutputStream
 
-/**
- * Minimale ESC/POS-Befehle fuer Thermodrucker (Bixolon SPP-R200III).
- * Text wird in CP437/Latin ausgegeben; Umlaute werden fuer den Test vereinfacht.
- */
 object EscPos {
     private const val ESC = 0x1B
     private const val GS = 0x1D
-    private const val LF = 0x0A
+    const val LF = 0x0A
 
-    fun testbeleg(): ByteArray {
-        val b = ByteArrayOutputStream()
-        b.write(byteArrayOf(ESC.toByte(), '@'.code.toByte()))          // Drucker initialisieren
-        b.write(byteArrayOf(ESC.toByte(), 'a'.code.toByte(), 1))       // zentriert
-        b.write(byteArrayOf(ESC.toByte(), '!'.code.toByte(), 0x38))    // gross + fett
-        zeile(b, "EPM Deutschland")
-        b.write(byteArrayOf(ESC.toByte(), '!'.code.toByte(), 0x00))    // normal
-        zeile(b, "Druckertest")
-        trenner(b)
-        b.write(byteArrayOf(ESC.toByte(), 'a'.code.toByte(), 0))       // linksbuendig
-        zeile(b, "Wenn Sie das lesen, druckt")
-        zeile(b, "der Bixolon SPP-R200III direkt")
-        zeile(b, "aus der EPM-App.")
-        trenner(b)
-        b.write(byteArrayOf(ESC.toByte(), 'a'.code.toByte(), 1))
-        zeile(b, "Verbindung OK")
-        vorschub(b, 4)
-        return b.toByteArray()
+    enum class Marke { BIXOLON, STAR, FUJITSU, GENERISCH }
+
+    fun markeAus(name: String?): Marke {
+        val n = (name ?: "").uppercase()
+        return when {
+            n.contains("SPP-R200") || n.contains("BIXOLON") -> Marke.BIXOLON
+            n.contains("SM-S230") || n.contains("STAR")     -> Marke.STAR
+            n.contains("FTP") || n.contains("FUJITSU")       -> Marke.FUJITSU
+            else -> Marke.GENERISCH
+        }
     }
 
-    private fun zeile(b: ByteArrayOutputStream, text: String) {
-        b.write(vereinfachen(text).toByteArray(Charsets.ISO_8859_1))
-        b.write(LF)
+    fun init(b: ByteArrayOutputStream) {
+        b.write(byteArrayOf(ESC.toByte(), '@'.code.toByte()))
     }
 
-    private fun trenner(b: ByteArrayOutputStream) {
-        zeile(b, "--------------------------------")
+    fun zentriert(b: ByteArrayOutputStream, an: Boolean) {
+        b.write(byteArrayOf(ESC.toByte(), 'a'.code.toByte(), if (an) 1 else 0))
     }
 
-    private fun vorschub(b: ByteArrayOutputStream, zeilen: Int) {
+    fun grossFett(b: ByteArrayOutputStream, an: Boolean) {
+        b.write(byteArrayOf(ESC.toByte(), '!'.code.toByte(), if (an) 0x30.toByte() else 0x00))
+    }
+
+    fun fett(b: ByteArrayOutputStream, an: Boolean) {
+        b.write(byteArrayOf(ESC.toByte(), 'E'.code.toByte(), if (an) 1 else 0))
+    }
+
+    fun text(b: ByteArrayOutputStream, s: String) {
+        b.write(vereinfachen(s).toByteArray(Charsets.ISO_8859_1))
+    }
+
+    fun zeile(b: ByteArrayOutputStream, s: String = "") {
+        text(b, s); b.write(LF)
+    }
+
+    fun trenner(b: ByteArrayOutputStream, breite: Int = 32) {
+        zeile(b, "-".repeat(breite))
+    }
+
+    fun vorschub(b: ByteArrayOutputStream, zeilen: Int) {
         repeat(zeilen) { b.write(LF) }
     }
 
-    /** Umlaute/ss fuer den reinen ASCII-Testdruck ersetzen (volle Grafikausgabe kommt in Stufe 2). */
+    fun abschluss(b: ByteArrayOutputStream, marke: Marke) {
+        vorschub(b, 4)
+        when (marke) {
+            Marke.BIXOLON, Marke.GENERISCH ->
+                b.write(byteArrayOf(GS.toByte(), 'V'.code.toByte(), 66, 0))
+            Marke.STAR, Marke.FUJITSU ->
+                vorschub(b, 2)
+        }
+    }
+
+    fun raster(b: ByteArrayOutputStream, pixel: IntArray, breite: Int, hoehe: Int) {
+        val bytesProZeile = (breite + 7) / 8
+        val daten = ByteArray(bytesProZeile * hoehe)
+        for (y in 0 until hoehe) {
+            for (x in 0 until breite) {
+                val p = pixel[y * breite + x]
+                val a = (p ushr 24) and 0xFF
+                val r = (p ushr 16) and 0xFF
+                val g = (p ushr 8) and 0xFF
+                val bl = p and 0xFF
+                val hell = (r * 299 + g * 587 + bl * 114) / 1000
+                val schwarz = a > 128 && hell < 128
+                if (schwarz) {
+                    daten[y * bytesProZeile + (x / 8)] =
+                        (daten[y * bytesProZeile + (x / 8)].toInt() or (0x80 shr (x % 8))).toByte()
+                }
+            }
+        }
+        b.write(byteArrayOf(GS.toByte(), 'v'.code.toByte(), '0'.code.toByte(), 0,
+            (bytesProZeile and 0xFF).toByte(), ((bytesProZeile shr 8) and 0xFF).toByte(),
+            (hoehe and 0xFF).toByte(), ((hoehe shr 8) and 0xFF).toByte()))
+        b.write(daten)
+        b.write(LF)
+    }
+
     private fun vereinfachen(s: String): String = s
+        .replace("\u20AC", "EUR")
         .replace("ä", "ae").replace("ö", "oe").replace("ü", "ue")
-        .replace("Ä", "Ae").replace("Ö", "Oe").replace("Ü", "Ue")
-        .replace("ß", "ss")
+        .replace("Ä", "Ae").replace("Ö", "Oe").replace("Ü", "Ue").replace("ß", "ss")
 }
