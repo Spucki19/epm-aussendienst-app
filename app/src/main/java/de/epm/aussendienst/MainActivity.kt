@@ -18,10 +18,6 @@ import androidx.core.content.ContextCompat
 import java.util.UUID
 import kotlin.concurrent.thread
 
-/**
- * Stufe 1: Druckertest. Verbindet sich mit dem gekoppelten Bixolon SPP-R200III
- * und druckt einen Testbeleg per Bluetooth (RFCOMM, ESC/POS) - ohne Geraeteauswahl.
- */
 class MainActivity : AppCompatActivity() {
 
     private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
@@ -44,7 +40,7 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER
         }
         status = TextView(this).apply {
-            text = "Drucker koppeln (einmalig in den Android-Bluetooth-Einstellungen), dann Testdruck."
+            text = "Drucker koppeln, dann Testdruck."
             textSize = 16f
             gravity = Gravity.CENTER
             setPadding(0, 40, 0, 40)
@@ -94,18 +90,16 @@ class MainActivity : AppCompatActivity() {
 
                 val drucker = findeDrucker(adapter)
                 if (drucker == null) {
-                    setzeStatus("Kein gekoppelter Drucker gefunden. Bitte den Bixolon zuerst in den Android-Bluetooth-Einstellungen koppeln.")
+                    setzeStatus("Kein gekoppelter Drucker gefunden.")
                     return@thread
                 }
 
                 var socket: BluetoothSocket? = null
                 try {
-                    socket = drucker.createRfcommSocketToServiceRecord(SPP_UUID)
-                    socket.connect()
-                    socket.outputStream.use { out ->
-                        out.write(EscPos.testbeleg())
-                        out.flush()
-                    }
+                    socket = verbinde(drucker)
+                    socket.outputStream.write(EscPos.testbeleg())
+                    socket.outputStream.flush()
+                    Thread.sleep(800)
                     setzeStatus("Testdruck gesendet an: ${drucker.name}")
                 } finally {
                     try { socket?.close() } catch (_: Exception) {}
@@ -118,7 +112,25 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Ersten gekoppelten Drucker finden (Bixolon / SPP-R200), sonst ersten gekoppelten Drucker ueberhaupt. */
+    private fun verbinde(drucker: BluetoothDevice): BluetoothSocket {
+        try {
+            val s = drucker.createRfcommSocketToServiceRecord(SPP_UUID)
+            s.connect()
+            return s
+        } catch (e1: Exception) {
+            try {
+                val s = drucker.createInsecureRfcommSocketToServiceRecord(SPP_UUID)
+                s.connect()
+                return s
+            } catch (e2: Exception) {
+                val m = drucker.javaClass.getMethod("createRfcommSocket", Int::class.javaPrimitiveType)
+                val s = m.invoke(drucker, 1) as BluetoothSocket
+                s.connect()
+                return s
+            }
+        }
+    }
+
     private fun findeDrucker(adapter: BluetoothAdapter): BluetoothDevice? {
         val gekoppelt = try { adapter.bondedDevices } catch (e: SecurityException) { null } ?: return null
         return gekoppelt.firstOrNull {
