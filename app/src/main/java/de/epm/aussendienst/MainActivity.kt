@@ -101,7 +101,6 @@ class MainActivity : AppCompatActivity() {
                 var socket: BluetoothSocket? = null
                 try {
                     socket = drucker.createRfcommSocketToServiceRecord(SPP_UUID)
-                    adapter.cancelDiscovery()
                     socket.connect()
                     socket.outputStream.use { out ->
                         out.write(EscPos.testbeleg())
