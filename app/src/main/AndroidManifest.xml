@@ -6,6 +6,12 @@
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
     <!-- Bluetooth ab Android 12 (Laufzeit) -->
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- Portal im Vollbild laden -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- GPS fuer Schichtbeginn/-ende (Stufe 3) und Standortnachweis -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <application
         android:allowBackup="true"
