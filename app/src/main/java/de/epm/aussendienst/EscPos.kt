@@ -2,11 +2,16 @@ package de.epm.aussendienst
 
 import java.io.ByteArrayOutputStream
 
+/**
+ * ESC/POS-Bausteine fuer Thermodrucker (Bixolon SPP-R200III, Star SM-S230i, Fujitsu FTP-62).
+ * Reine Byte-Erzeugung, ohne Android-Abhaengigkeit. Grafik (Logo) kommt als Pixel-Array herein.
+ */
 object EscPos {
     private const val ESC = 0x1B
     private const val GS = 0x1D
     const val LF = 0x0A
 
+    /** Drucker-Marken mit kleinen Unterschieden (Schnitt). */
     enum class Marke { BIXOLON, STAR, FUJITSU, GENERISCH }
 
     fun markeAus(name: String?): Marke {
@@ -31,6 +36,11 @@ object EscPos {
         b.write(byteArrayOf(ESC.toByte(), '!'.code.toByte(), if (an) 0x30.toByte() else 0x00))
     }
 
+    /** Doppelte Höhe, normale Breite – für hervorgehobene Zeilen, die in 32 Zeichen passen müssen. */
+    fun grossHoch(b: ByteArrayOutputStream, an: Boolean) {
+        b.write(byteArrayOf(ESC.toByte(), '!'.code.toByte(), if (an) 0x10.toByte() else 0x00))
+    }
+
     fun fett(b: ByteArrayOutputStream, an: Boolean) {
         b.write(byteArrayOf(ESC.toByte(), 'E'.code.toByte(), if (an) 1 else 0))
     }
@@ -51,16 +61,21 @@ object EscPos {
         repeat(zeilen) { b.write(LF) }
     }
 
+    /** Abschneiden/Abschluss je Marke. Mobile Drucker ohne Messer bekommen nur Vorschub. */
     fun abschluss(b: ByteArrayOutputStream, marke: Marke) {
         vorschub(b, 4)
         when (marke) {
             Marke.BIXOLON, Marke.GENERISCH ->
-                b.write(byteArrayOf(GS.toByte(), 'V'.code.toByte(), 66, 0))
+                b.write(byteArrayOf(GS.toByte(), 'V'.code.toByte(), 66, 0))  // partieller Schnitt, falls vorhanden
             Marke.STAR, Marke.FUJITSU ->
-                vorschub(b, 2)
+                vorschub(b, 2)  // i. d. R. Abreisskante -> nur zusaetzlicher Vorschub
         }
     }
 
+    /**
+     * Logo als ESC/POS-Rastergrafik (GS v 0). pixel = ARGB-Array (Android Color.*),
+     * breite/hoehe in Pixeln. Dunkle Pixel werden schwarz gedruckt.
+     */
     fun raster(b: ByteArrayOutputStream, pixel: IntArray, breite: Int, hoehe: Int) {
         val bytesProZeile = (breite + 7) / 8
         val daten = ByteArray(bytesProZeile * hoehe)
@@ -87,7 +102,7 @@ object EscPos {
     }
 
     private fun vereinfachen(s: String): String = s
-        .replace("\u20AC", "EUR")
+        .replace("€", "EUR")
         .replace("ä", "ae").replace("ö", "oe").replace("ü", "ue")
         .replace("Ä", "Ae").replace("Ö", "Oe").replace("Ü", "Ue").replace("ß", "ss")
 }
