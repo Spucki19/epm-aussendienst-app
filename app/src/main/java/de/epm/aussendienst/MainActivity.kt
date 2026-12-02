@@ -9,10 +9,13 @@ import android.content.pm.PackageManager
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
 import android.net.Uri
 import android.net.http.SslError
 import android.os.Build
 import android.os.Bundle
+import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.SslErrorHandler
 import android.webkit.ValueCallback
@@ -37,11 +40,20 @@ import javax.net.ssl.TrustManager
 import javax.net.ssl.X509TrustManager
 import kotlin.concurrent.thread
 
+/**
+ * Stufe 2: Parkflow-App. Zeigt das Portal im Vollbild und uebernimmt den Direktdruck.
+ * Die Zettel-Seite des Portals ruft window.Parkflow.drucke(json) auf. Enthaelt das JSON ein
+ * "vorlage_url", laedt die App diese 384-px-Druckseite unsichtbar, rendert sie als Bild und
+ * druckt sie 1:1 als Rastergrafik (exakt die im Portal gestaltete Vorlage). Ohne vorlage_url
+ * baut sie als Fallback einen ESC/POS-Textbeleg aus den Einzelfeldern.
+ */
 class MainActivity : AppCompatActivity() {
 
-    private val PORTAL_URL = "https://parkflow.parkarea-solutions.de:18443/mobil/erfassen"
+    // Oeffentliche Mobil-Adresse des Portals (Erfassung laeuft komplett hierueber).
+    private val PORTAL_BASIS = "https://parkflow.parkarea-solutions.de:18443"
+    private val PORTAL_URL = "$PORTAL_BASIS/mobil/erfassen"
     private val PORTAL_HOST = "parkflow.parkarea-solutions.de"
-    private val LOGO_URL = "https://parkflow.parkarea-solutions.de:18443/mobil/drucklogo.png"
+    private val LOGO_URL = "$PORTAL_BASIS/mobil/drucklogo.png"
 
     private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
     private val REQ = 1
@@ -49,6 +61,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var web: WebView
     private var logoCache: Bitmap? = null
 
+    // Native Kamera/Datei-Auswahl fuer Foto-Aufnahme (echte Kamera-App mit Einstellungen).
     private var dateiWahl: ValueCallback<Array<Uri>>? = null
     private val dateiWaehler = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         val uris = WebChromeClient.FileChooserParams.parseResult(res.resultCode, res.data)
@@ -68,12 +81,15 @@ class MainActivity : AppCompatActivity() {
             domStorageEnabled = true
             cacheMode = WebSettings.LOAD_DEFAULT
             mediaPlaybackRequiresUserGesture = false
-            userAgentString = userAgentString + " Parkflow/1.0"
+            userAgentString = userAgentString + " Parkflow/1.1"
         }
+        // Kamera-/Standort-Anfragen der Webseite durchreichen (Fotos der Erfassung)
         web.webChromeClient = object : WebChromeClient() {
             override fun onPermissionRequest(request: android.webkit.PermissionRequest) {
                 runOnUiThread { request.grant(request.resources) }
             }
+            // Oeffnet bei <input type="file" accept="image/*" capture> die native Kamera-App
+            // mit allen Einstellungen (Zoom/Blitz/Fokus) statt der eingebauten Portal-Kamera.
             override fun onShowFileChooser(
                 view: WebView, filePathCallback: ValueCallback<Array<Uri>>,
                 params: FileChooserParams): Boolean {
@@ -90,6 +106,7 @@ class MainActivity : AppCompatActivity() {
         }
         web.webViewClient = object : WebViewClient() {
             override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
+                // Internes Portal mit eigenem Zertifikat: nur fuer den bekannten Host zulassen.
                 if (error.url.contains(PORTAL_HOST)) handler.proceed() else handler.cancel()
             }
         }
@@ -119,18 +136,20 @@ class MainActivity : AppCompatActivity() {
         if (noetig.isNotEmpty()) ActivityCompat.requestPermissions(this, noetig.toTypedArray(), REQ)
     }
 
+    /** Vom Portal aufrufbare Schnittstelle (window.Parkflow.*). */
     inner class Bruecke {
         @JavascriptInterface
         fun verfuegbar(): Boolean = true
 
         @JavascriptInterface
-        fun version(): String = "1.0"
+        fun version(): String = "1.1"
 
         @JavascriptInterface
         fun drucke(json: String) {
             thread { druckeBeleg(json) }
         }
 
+        /** Name des aktuell gekoppelten Druckers (fuer die Einstell-Anzeige). */
         @JavascriptInterface
         fun druckerName(): String {
             return try {
@@ -139,6 +158,7 @@ class MainActivity : AppCompatActivity() {
             } catch (e: Exception) { "" }
         }
 
+        /** Testdruck fuer die MA (Einstell-/Pruefmoeglichkeit). */
         @JavascriptInterface
         fun testdruck() {
             thread { druckeTest() }
@@ -147,9 +167,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun druckeTest() {
         try {
-            val adapter = BluetoothAdapter.getDefaultAdapter()
-            if (adapter == null || !adapter.isEnabled) { melde("Bitte Bluetooth einschalten."); return }
-            val drucker = findeDrucker(adapter) ?: run { melde("Kein gekoppelter Drucker."); return }
+            val drucker = druckerOderMelde() ?: return
             val marke = EscPos.markeAus(drucker.name)
             val b = ByteArrayOutputStream()
             EscPos.init(b)
@@ -161,50 +179,142 @@ class MainActivity : AppCompatActivity() {
             EscPos.zeile(b, "Marke erkannt: $marke")
             EscPos.zeile(b, "Verbindung OK")
             EscPos.abschluss(b, marke)
-            var socket: BluetoothSocket? = null
-            try {
-                socket = verbinde(drucker)
-                socket.outputStream.write(b.toByteArray()); socket.outputStream.flush(); Thread.sleep(900)
-                melde("Testdruck gesendet an ${drucker.name}")
-            } finally { try { socket?.close() } catch (_: Exception) {} }
+            sendeBytes(drucker, b.toByteArray())
+            melde("Testdruck gesendet an ${drucker.name}")
         } catch (e: Exception) { melde("Testdruck-Fehler: ${e.message}") }
     }
 
     private fun druckeBeleg(json: String) {
         try {
             val daten = JSONObject(json)
-            val logo = logoLaden()
-            val adapter = BluetoothAdapter.getDefaultAdapter()
-            if (adapter == null || !adapter.isEnabled) { melde("Bitte Bluetooth einschalten."); ergebnis(false, "Bluetooth aus"); return }
-            val drucker = findeDrucker(adapter) ?: run { melde("Kein gekoppelter Drucker."); ergebnis(false, "Kein Drucker"); return }
-            val marke = EscPos.markeAus(drucker.name)
+            val vorlage = daten.optString("vorlage_url", "").trim()
+            if (vorlage.isNotEmpty()) {
+                // Bevorzugter Weg: die im Portal gestaltete 384-px-Vorlage 1:1 als Bild drucken.
+                val url = if (vorlage.startsWith("http")) vorlage else PORTAL_BASIS + vorlage
+                drucktVorlage(url)
+                return
+            }
 
+            // Fallback: Textbeleg aus Einzelfeldern (aeltere Portalstaende / falls kein vorlage_url).
+            val logo = logoLaden()
+            val drucker = druckerOderMelde() ?: run { ergebnis(false, "Kein Drucker"); return }
+            val marke = EscPos.markeAus(drucker.name)
             val b = ByteArrayOutputStream()
             EscPos.init(b)
             if (logo != null) {
                 EscPos.zentriert(b, true)
-                val (px, w, h) = skaliere(logo, 384)
+                val (px, w, h) = skaliere(logo, 384)   // 58mm ~ 384 Punkte
                 EscPos.raster(b, px, w, h)
             }
             belegInhalt(b, daten)
             EscPos.abschluss(b, marke)
-
-            var socket: BluetoothSocket? = null
-            try {
-                socket = verbinde(drucker)
-                socket.outputStream.write(b.toByteArray())
-                socket.outputStream.flush()
-                Thread.sleep(900)
-                ergebnis(true, "gedruckt")
-            } finally {
-                try { socket?.close() } catch (_: Exception) {}
-            }
+            sendeBytes(drucker, b.toByteArray())
+            ergebnis(true, "gedruckt")
         } catch (e: Exception) {
             melde("Druckfehler: ${e.message}")
             ergebnis(false, e.message ?: "Fehler")
         }
     }
 
+    /**
+     * Laedt die Portal-Druckseite (384 px breit) in einem unsichtbaren WebView, rendert sie als
+     * Bild und druckt sie als Rastergrafik. Laeuft auf dem UI-Thread (WebView-Pflicht); der
+     * eigentliche Druck wird danach in einen Hintergrund-Thread ausgelagert.
+     */
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun drucktVorlage(url: String) {
+        runOnUiThread {
+            val breite = 768   // 2x Supersampling fuer scharfe Thermo-Schrift (-> spaeter auf 384 skaliert)
+            val wv = WebView(this)
+            with(wv.settings) {
+                javaScriptEnabled = true
+                domStorageEnabled = true
+                loadWithOverviewMode = false
+                useWideViewPort = false
+                blockNetworkImage = false
+            }
+            wv.setInitialScale(200)
+            wv.webViewClient = object : WebViewClient() {
+                override fun onReceivedSslError(v: WebView, h: SslErrorHandler, e: SslError) {
+                    if (e.url.contains(PORTAL_HOST)) h.proceed() else h.cancel()
+                }
+                override fun onPageFinished(v: WebView, u: String) {
+                    // Kurz warten, damit Logo-Bild und Layout fertig sind, dann abzeichnen.
+                    v.postDelayed({
+                        try {
+                            v.measure(
+                                View.MeasureSpec.makeMeasureSpec(breite, View.MeasureSpec.EXACTLY),
+                                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+                            var hoehe = v.measuredHeight
+                            if (hoehe < 50) hoehe = 6000
+                            hoehe += 80
+                            v.layout(0, 0, breite, hoehe)
+                            val bmp = Bitmap.createBitmap(breite, hoehe, Bitmap.Config.ARGB_8888)
+                            val c = Canvas(bmp); c.drawColor(Color.WHITE); v.draw(c)
+                            val fertig = weissAbschneiden(bmp)
+                            thread { druckeBitmap(fertig) }
+                        } catch (e: Exception) {
+                            melde("Vorlage-Fehler: ${e.message}")
+                            ergebnis(false, e.message ?: "Vorlage")
+                        } finally {
+                            try { v.destroy() } catch (_: Exception) {}
+                        }
+                    }, 800)
+                }
+            }
+            wv.layout(0, 0, breite, 6000)
+            wv.loadUrl(url)
+        }
+    }
+
+    /** Druckt ein fertiges Bild (z. B. die gerenderte Vorlage) als Raster, in Baendern. */
+    private fun druckeBitmap(bmp: Bitmap) {
+        try {
+            val drucker = druckerOderMelde() ?: run { ergebnis(false, "Kein Drucker"); return }
+            val marke = EscPos.markeAus(drucker.name)
+            val b = ByteArrayOutputStream()
+            EscPos.init(b)
+            EscPos.zentriert(b, true)
+            val (px, w, h) = skaliere(bmp, 384)
+            // In Baendern rastern, damit kleine Druckerpuffer nicht ueberlaufen.
+            val band = 128
+            var y = 0
+            while (y < h) {
+                val zeilen = minOf(band, h - y)
+                val teil = IntArray(w * zeilen)
+                System.arraycopy(px, y * w, teil, 0, w * zeilen)
+                EscPos.raster(b, teil, w, zeilen)
+                y += zeilen
+            }
+            EscPos.abschluss(b, marke)
+            sendeBytes(drucker, b.toByteArray())
+            ergebnis(true, "gedruckt")
+        } catch (e: Exception) {
+            melde("Druckfehler: ${e.message}")
+            ergebnis(false, e.message ?: "Fehler")
+        }
+    }
+
+    /** Unteren Weissraum des gerenderten Bildes abschneiden (sonst viel Leervorschub). */
+    private fun weissAbschneiden(bmp: Bitmap): Bitmap {
+        val w = bmp.width; val h = bmp.height
+        val zeile = IntArray(w)
+        var letzte = h - 1
+        var y = h - 1
+        while (y >= 0) {
+            bmp.getPixels(zeile, 0, w, 0, y, w, 1)
+            var dunkel = false
+            for (p in zeile) {
+                if ((Color.red(p) + Color.green(p) + Color.blue(p)) < 600) { dunkel = true; break }
+            }
+            if (dunkel) { letzte = y; break }
+            y--
+        }
+        val neuH = (letzte + 24).coerceIn(1, h)
+        return if (neuH < h) Bitmap.createBitmap(bmp, 0, 0, w, neuH) else bmp
+    }
+
+    /** Beleg-Text aus den Portal-Daten (Fallback). Felder optional, Layout stabil. */
     private fun belegInhalt(b: ByteArrayOutputStream, d: JSONObject) {
         fun f(key: String) = d.optString(key, "").trim()
         EscPos.zentriert(b, true)
@@ -224,12 +334,33 @@ class MainActivity : AppCompatActivity() {
         zeileKV("Objekt:", f("objekt"))
         EscPos.trenner(b)
         if (f("tatbestand").isNotEmpty()) { EscPos.zeile(b, f("tatbestand")) }
-        if (f("betrag").isNotEmpty()) { EscPos.grossFett(b, true); EscPos.zeile(b, "Betrag: " + f("betrag")); EscPos.grossFett(b, false) }
+        if (f("betrag").isNotEmpty()) { EscPos.grossHoch(b, true); EscPos.zeile(b, "Betrag: " + f("betrag")); EscPos.grossHoch(b, false) }
         EscPos.trenner(b)
         if (f("hinweis").isNotEmpty()) { EscPos.zeile(b, f("hinweis")) }
         if (f("sachbearbeiter").isNotEmpty()) { EscPos.zeile(b, "Erfasst von: " + f("sachbearbeiter")) }
     }
 
+    /** Gekoppelten Drucker finden oder dem MA eine Meldung geben. */
+    private fun druckerOderMelde(): BluetoothDevice? {
+        val adapter = BluetoothAdapter.getDefaultAdapter()
+        if (adapter == null || !adapter.isEnabled) { melde("Bitte Bluetooth einschalten."); return null }
+        return findeDrucker(adapter) ?: run { melde("Kein gekoppelter Drucker."); null }
+    }
+
+    /** Bytes an den Drucker senden (3-stufiger Verbindungsaufbau). */
+    private fun sendeBytes(d: BluetoothDevice, bytes: ByteArray) {
+        var socket: BluetoothSocket? = null
+        try {
+            socket = verbinde(d)
+            socket.outputStream.write(bytes)
+            socket.outputStream.flush()
+            Thread.sleep(900)
+        } finally {
+            try { socket?.close() } catch (_: Exception) {}
+        }
+    }
+
+    /** Logo einmalig vom Portal holen (PNG). Faellt still aus, wenn nicht erreichbar. */
     private fun logoLaden(): Bitmap? {
         logoCache?.let { return it }
         return try {
@@ -278,11 +409,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun melde(t: String) = runOnUiThread { Toast.makeText(this, t, Toast.LENGTH_LONG).show() }
 
+    /** Dem Portal Rueckmeldung geben: window.parkflowDruckFertig(ok, text). */
     private fun ergebnis(ok: Boolean, text: String) = runOnUiThread {
         web.evaluateJavascript(
             "if(window.parkflowDruckFertig){window.parkflowDruckFertig(${ok}, ${JSONObject.quote(text)});}", null)
     }
 
+    /** Vertraut dem internen Portal-Zertifikat (nur fuer den eigenen Host genutzt). */
     private fun vertrauensvollerContext(): SSLContext {
         val tm = arrayOf<TrustManager>(object : X509TrustManager {
             override fun checkClientTrusted(c: Array<out java.security.cert.X509Certificate>?, a: String?) {}
