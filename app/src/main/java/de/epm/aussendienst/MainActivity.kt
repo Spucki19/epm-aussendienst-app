@@ -188,8 +188,8 @@ class MainActivity : AppCompatActivity() {
         try {
             val daten = JSONObject(json)
             val vorlage = daten.optString("vorlage_url", "").trim()
-            // Papiervorschub nach dem Zettel, vom Portal steuerbar (Zeilen). Tunebar ohne App-Neubau.
-            val feed = daten.optInt("feed", 4).coerceIn(0, 30)
+            // Papiervorschub nach dem Zettel in Millimetern, vom Portal steuerbar. Tunebar ohne App-Neubau.
+            val feed = daten.optInt("feed", 30).coerceIn(0, 120)
             if (vorlage.isNotEmpty()) {
                 // Bevorzugter Weg: die im Portal gestaltete 384-px-Vorlage 1:1 als Bild drucken.
                 val url = if (vorlage.startsWith("http")) vorlage else PORTAL_BASIS + vorlage
@@ -291,7 +291,6 @@ class MainActivity : AppCompatActivity() {
     private fun druckeBitmap(bmp: Bitmap, feed: Int) {
         try {
             val drucker = druckerOderMelde() ?: run { ergebnis(false, "Kein Drucker"); return }
-            val marke = EscPos.markeAus(drucker.name)
             val b = ByteArrayOutputStream()
             EscPos.init(b)
             EscPos.zentriert(b, true)
@@ -306,10 +305,10 @@ class MainActivity : AppCompatActivity() {
                 EscPos.raster(b, teil, w, zeilen, false)   // nahtlos: kein LF zwischen Baendern
                 y += zeilen
             }
-            // Echter Papiervorschub nach dem Zettel (vom Portal steuerbar): schiebt die Fusszeile
-            // ueber die Abrisskante und sorgt fuer sauberen Abstand zum naechsten Ticket.
-            EscPos.vorschub(b, feed)
-            EscPos.abschluss(b, marke)
+            // Praeziser Papiervorschub nach dem Zettel in Millimetern (vom Portal steuerbar):
+            // schiebt die Fusszeile ueber die Abrisskante und trennt aufeinanderfolgende Tickets.
+            // KEIN Schnittbefehl mehr -> Vorschub ist exakt und vorhersehbar.
+            EscPos.feedDots(b, feed * 8)   // 8 Punkte = 1 mm @203 dpi
             sendeBytes(drucker, b.toByteArray())
             melde("Zettel gedruckt (${w}x${h})")   // Groesse zur Kontrolle; h sehr klein = leeres Rendern
             ergebnis(true, "gedruckt")
