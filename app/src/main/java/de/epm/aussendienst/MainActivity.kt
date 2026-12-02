@@ -237,6 +237,9 @@ class MainActivity : AppCompatActivity() {
                     useWideViewPort = false
                     blockNetworkImage = false
                 }
+                // WICHTIG: Software-Layer erzwingen. Sonst begrenzt die GPU-Texturhoehe das Bild und
+                // der untere Teil (GiroCode/Fuss) wird abgeschnitten. Software-Rendering kennt dieses Limit nicht.
+                wv.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
                 // WICHTIG: Der WebView MUSS im Fenster haengen, sonst zeichnet draw() nur Weiss.
                 val root = findViewById<View>(android.R.id.content) as android.view.ViewGroup
                 wv.alpha = 0f
