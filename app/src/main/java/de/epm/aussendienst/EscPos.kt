@@ -76,7 +76,7 @@ object EscPos {
      * Logo als ESC/POS-Rastergrafik (GS v 0). pixel = ARGB-Array (Android Color.*),
      * breite/hoehe in Pixeln. Dunkle Pixel werden schwarz gedruckt.
      */
-    fun raster(b: ByteArrayOutputStream, pixel: IntArray, breite: Int, hoehe: Int) {
+    fun raster(b: ByteArrayOutputStream, pixel: IntArray, breite: Int, hoehe: Int, zeilenvorschub: Boolean = true) {
         val bytesProZeile = (breite + 7) / 8
         val daten = ByteArray(bytesProZeile * hoehe)
         for (y in 0 until hoehe) {
@@ -98,7 +98,7 @@ object EscPos {
             (bytesProZeile and 0xFF).toByte(), ((bytesProZeile shr 8) and 0xFF).toByte(),
             (hoehe and 0xFF).toByte(), ((hoehe shr 8) and 0xFF).toByte()))
         b.write(daten)
-        b.write(LF)
+        if (zeilenvorschub) b.write(LF)   // zwischen Bild-Baendern KEIN LF -> sonst weisse Streifen
     }
 
     private fun vereinfachen(s: String): String = s
