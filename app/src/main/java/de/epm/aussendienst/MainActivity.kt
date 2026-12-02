@@ -228,7 +228,7 @@ class MainActivity : AppCompatActivity() {
                 // Sehr breit auffangen, damit die Seite bei JEDER Display-Dichte komplett ins Bild
                 // passt (384-px-Seite * Dichte < 1280). Danach wird der Rand weggeschnitten und der
                 // Inhalt mittig auf 384 gezogen -> nichts kann mehr rechts/unten abgeschnitten werden.
-                val breite = 1280
+                val breite = 1100
                 val wv = WebView(this)
                 with(wv.settings) {
                     javaScriptEnabled = true
@@ -253,16 +253,15 @@ class MainActivity : AppCompatActivity() {
                         // Warten, bis Logo-Bild und Layout fertig sind, dann abzeichnen.
                         v.postDelayed({
                             try {
-                                // Volle Inhaltshoehe ueber measure() ermitteln (zuverlaessig, keine Dichte-Annahme).
+                                // Feste, grosszuegige Hoehe: der ganze Zettel passt sicher rein. Den echten
+                                // Unterrand (inkl. QR) findet danach inhaltAusschnitt -> QR wird nie abgeschnitten.
+                                val hoehe = 5000
+                                val lp = v.layoutParams; lp.width = breite; lp.height = hoehe; v.layoutParams = lp
                                 v.measure(
                                     View.MeasureSpec.makeMeasureSpec(breite, View.MeasureSpec.EXACTLY),
-                                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
-                                var hoehe = v.measuredHeight
-                                if (hoehe < 200) hoehe = 4000
-                                hoehe = (hoehe + 40).coerceAtMost(12000)
-                                val lp = v.layoutParams; lp.width = breite; lp.height = hoehe; v.layoutParams = lp
+                                    View.MeasureSpec.makeMeasureSpec(hoehe, View.MeasureSpec.EXACTLY))
                                 v.layout(0, 0, breite, hoehe)
-                                val bmp = Bitmap.createBitmap(breite, hoehe, Bitmap.Config.ARGB_8888)
+                                val bmp = Bitmap.createBitmap(breite, hoehe, Bitmap.Config.RGB_565)
                                 val c = Canvas(bmp); c.drawColor(Color.WHITE); v.draw(c)
                                 val fertig = inhaltAusschnitt(bmp)
                                 try { root.removeView(v); v.destroy() } catch (_: Exception) {}
@@ -299,7 +298,7 @@ class MainActivity : AppCompatActivity() {
                 val zeilen = minOf(band, h - y)
                 val teil = IntArray(w * zeilen)
                 System.arraycopy(px, y * w, teil, 0, w * zeilen)
-                EscPos.raster(b, teil, w, zeilen)
+                EscPos.raster(b, teil, w, zeilen, false)   // nahtlos: kein LF zwischen Baendern
                 y += zeilen
             }
             EscPos.abschluss(b, marke)
