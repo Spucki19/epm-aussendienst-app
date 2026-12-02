@@ -230,11 +230,10 @@ class MainActivity : AppCompatActivity() {
                 with(wv.settings) {
                     javaScriptEnabled = true
                     domStorageEnabled = true
-                    loadWithOverviewMode = false
-                    useWideViewPort = false
+                    loadWithOverviewMode = true   // Viewport (384) wird auf die View-Breite skaliert ->
+                    useWideViewPort = true        // Seite fuellt die Breite, dichte-unabhaengig
                     blockNetworkImage = false
                 }
-                wv.setInitialScale(200)   // feste 2x-Skalierung: 384-px-Seite -> exakt 768 px, dichte-unabhaengig
                 // WICHTIG: Der WebView MUSS im Fenster haengen, sonst zeichnet draw() nur Weiss.
                 // Darum unsichtbar (alpha 0) in den Content-Baum legen, nicht losgeloest rendern.
                 val root = findViewById<View>(android.R.id.content) as android.view.ViewGroup
@@ -252,9 +251,9 @@ class MainActivity : AppCompatActivity() {
                         // Warten, bis Logo-Bild und Layout fertig sind, dann abzeichnen.
                         v.postDelayed({
                             try {
-                                var hoehe = v.contentHeight * 2            // contentHeight ist CSS-px, Skalierung 2
-                                if (hoehe < 50) hoehe = 4000
-                                if (hoehe > 8000) hoehe = 8000
+                                var hoehe = v.contentHeight * 2 + 300      // grosszuegig; Weissraum wird danach weggeschnitten
+                                if (hoehe < 200) hoehe = 6000
+                                if (hoehe > 9000) hoehe = 9000
                                 val lp = v.layoutParams; lp.height = hoehe; v.layoutParams = lp
                                 v.measure(
                                     View.MeasureSpec.makeMeasureSpec(breite, View.MeasureSpec.EXACTLY),
@@ -262,7 +261,7 @@ class MainActivity : AppCompatActivity() {
                                 v.layout(0, 0, breite, hoehe)
                                 val bmp = Bitmap.createBitmap(breite, hoehe, Bitmap.Config.ARGB_8888)
                                 val c = Canvas(bmp); c.drawColor(Color.WHITE); v.draw(c)
-                                val fertig = weissAbschneiden(bmp)
+                                val fertig = inhaltAusschnitt(bmp)
                                 try { root.removeView(v); v.destroy() } catch (_: Exception) {}
                                 thread { druckeBitmap(fertig) }
                             } catch (e: Exception) {
@@ -289,7 +288,7 @@ class MainActivity : AppCompatActivity() {
             val b = ByteArrayOutputStream()
             EscPos.init(b)
             EscPos.zentriert(b, true)
-            val (px, w, h) = skaliere(bmp, 384)
+            val (px, w, h) = auf384(bmp)   // Inhalt fuellt die volle Papierbreite
             // In Baendern rastern, damit kleine Druckerpuffer nicht ueberlaufen.
             val band = 128
             var y = 0
@@ -310,23 +309,45 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Unteren Weissraum des gerenderten Bildes abschneiden (sonst viel Leervorschub). */
-    private fun weissAbschneiden(bmp: Bitmap): Bitmap {
+    /**
+     * Schneidet den weissen Rand RUNDUM weg (oben/unten/links/rechts) und liefert nur den
+     * bedruckten Inhalt. Dadurch fuellt der Zettel nach dem Hochskalieren die volle Papierbreite,
+     * egal wie breit die Seite tatsaechlich gerendert wurde (geraeteunabhaengig).
+     */
+    private fun inhaltAusschnitt(bmp: Bitmap): Bitmap {
         val w = bmp.width; val h = bmp.height
         val zeile = IntArray(w)
-        var letzte = h - 1
-        var y = h - 1
-        while (y >= 0) {
+        var oben = -1; var unten = -1; var links = w; var rechts = -1
+        for (y in 0 until h) {
             bmp.getPixels(zeile, 0, w, 0, y, w, 1)
-            var dunkel = false
-            for (p in zeile) {
-                if ((Color.red(p) + Color.green(p) + Color.blue(p)) < 600) { dunkel = true; break }
+            var zeileDunkel = false
+            for (x in 0 until w) {
+                val p = zeile[x]
+                if ((Color.red(p) + Color.green(p) + Color.blue(p)) < 600) {
+                    zeileDunkel = true
+                    if (x < links) links = x
+                    if (x > rechts) rechts = x
+                }
             }
-            if (dunkel) { letzte = y; break }
-            y--
+            if (zeileDunkel) { if (oben < 0) oben = y; unten = y }
         }
-        val neuH = (letzte + 24).coerceIn(1, h)
-        return if (neuH < h) Bitmap.createBitmap(bmp, 0, 0, w, neuH) else bmp
+        if (oben < 0 || rechts < links) return bmp
+        val rand = 8
+        val x0 = (links - rand).coerceAtLeast(0)
+        val x1 = (rechts + rand).coerceAtMost(w - 1)
+        val y0 = (oben - rand).coerceAtLeast(0)
+        val y1 = (unten + rand).coerceAtMost(h - 1)
+        return Bitmap.createBitmap(bmp, x0, y0, x1 - x0 + 1, y1 - y0 + 1)
+    }
+
+    /** Skaliert ein Bild auf exakt die Zielbreite (auch hoch), Hoehe proportional. */
+    private fun auf384(bmp: Bitmap): Pix {
+        val w = 384
+        val h = (bmp.height.toLong() * w / bmp.width).toInt().coerceAtLeast(1)
+        val skal = Bitmap.createScaledBitmap(bmp, w, h, true)
+        val px = IntArray(w * h)
+        skal.getPixels(px, 0, w, 0, 0, w, h)
+        return Pix(px, w, h)
     }
 
     /** Beleg-Text aus den Portal-Daten (Fallback). Felder optional, Layout stabil. */
