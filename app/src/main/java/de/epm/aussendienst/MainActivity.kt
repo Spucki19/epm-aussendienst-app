@@ -234,6 +234,7 @@ class MainActivity : AppCompatActivity() {
                     useWideViewPort = false
                     blockNetworkImage = false
                 }
+                wv.setInitialScale(200)   // feste 2x-Skalierung: 384-px-Seite -> exakt 768 px, dichte-unabhaengig
                 // WICHTIG: Der WebView MUSS im Fenster haengen, sonst zeichnet draw() nur Weiss.
                 // Darum unsichtbar (alpha 0) in den Content-Baum legen, nicht losgeloest rendern.
                 val root = findViewById<View>(android.R.id.content) as android.view.ViewGroup
