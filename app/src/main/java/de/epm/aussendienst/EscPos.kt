@@ -61,14 +61,19 @@ object EscPos {
         repeat(zeilen) { b.write(LF) }
     }
 
-    /** Abschneiden/Abschluss je Marke. Mobile Drucker ohne Messer bekommen nur Vorschub. */
+    /** Abschluss fuer Mobildrucker OHNE Messer: nur etwas Vorschub, KEIN Schneidebefehl.
+        (GS V loest am SPP-R200 einen unkontrollierten Extra-Vorschub aus -> unberechenbar.) */
     fun abschluss(b: ByteArrayOutputStream, marke: Marke) {
-        vorschub(b, 4)
-        when (marke) {
-            Marke.BIXOLON, Marke.GENERISCH ->
-                b.write(byteArrayOf(GS.toByte(), 'V'.code.toByte(), 66, 0))  // partieller Schnitt, falls vorhanden
-            Marke.STAR, Marke.FUJITSU ->
-                vorschub(b, 2)  // i. d. R. Abreisskante -> nur zusaetzlicher Vorschub
+        vorschub(b, 3)
+    }
+
+    /** Praeziser Papiervorschub in Punkten (ESC J n, max 255 je Befehl; 8 Punkte = 1 mm @203 dpi). */
+    fun feedDots(b: ByteArrayOutputStream, punkte: Int) {
+        var rest = punkte.coerceIn(0, 4000)
+        while (rest > 0) {
+            val n = minOf(255, rest)
+            b.write(byteArrayOf(ESC.toByte(), 'J'.code.toByte(), n.toByte()))
+            rest -= n
         }
     }
 
