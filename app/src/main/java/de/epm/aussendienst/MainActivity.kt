@@ -224,46 +224,59 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     private fun drucktVorlage(url: String) {
         runOnUiThread {
-            val breite = 768   // 2x Supersampling fuer scharfe Thermo-Schrift (-> spaeter auf 384 skaliert)
-            val wv = WebView(this)
-            with(wv.settings) {
-                javaScriptEnabled = true
-                domStorageEnabled = true
-                loadWithOverviewMode = false
-                useWideViewPort = false
-                blockNetworkImage = false
-            }
-            wv.setInitialScale(200)
-            wv.webViewClient = object : WebViewClient() {
-                override fun onReceivedSslError(v: WebView, h: SslErrorHandler, e: SslError) {
-                    if (e.url.contains(PORTAL_HOST)) h.proceed() else h.cancel()
+            try {
+                val breite = 768   // 2x: Seite hat Viewport 384 -> Skalierung 2 -> scharfe Thermo-Schrift
+                val wv = WebView(this)
+                with(wv.settings) {
+                    javaScriptEnabled = true
+                    domStorageEnabled = true
+                    loadWithOverviewMode = false
+                    useWideViewPort = false
+                    blockNetworkImage = false
                 }
-                override fun onPageFinished(v: WebView, u: String) {
-                    // Kurz warten, damit Logo-Bild und Layout fertig sind, dann abzeichnen.
-                    v.postDelayed({
-                        try {
-                            v.measure(
-                                View.MeasureSpec.makeMeasureSpec(breite, View.MeasureSpec.EXACTLY),
-                                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
-                            var hoehe = v.measuredHeight
-                            if (hoehe < 50) hoehe = 6000
-                            hoehe += 80
-                            v.layout(0, 0, breite, hoehe)
-                            val bmp = Bitmap.createBitmap(breite, hoehe, Bitmap.Config.ARGB_8888)
-                            val c = Canvas(bmp); c.drawColor(Color.WHITE); v.draw(c)
-                            val fertig = weissAbschneiden(bmp)
-                            thread { druckeBitmap(fertig) }
-                        } catch (e: Exception) {
-                            melde("Vorlage-Fehler: ${e.message}")
-                            ergebnis(false, e.message ?: "Vorlage")
-                        } finally {
-                            try { v.destroy() } catch (_: Exception) {}
-                        }
-                    }, 800)
+                // WICHTIG: Der WebView MUSS im Fenster haengen, sonst zeichnet draw() nur Weiss.
+                // Darum unsichtbar (alpha 0) in den Content-Baum legen, nicht losgeloest rendern.
+                val root = findViewById<View>(android.R.id.content) as android.view.ViewGroup
+                wv.alpha = 0f
+                root.addView(wv, android.view.ViewGroup.LayoutParams(breite, 6000))
+
+                wv.webViewClient = object : WebViewClient() {
+                    var erledigt = false
+                    override fun onReceivedSslError(v: WebView, h: SslErrorHandler, e: SslError) {
+                        if (e.url.contains(PORTAL_HOST)) h.proceed() else h.cancel()
+                    }
+                    override fun onPageFinished(v: WebView, u: String) {
+                        if (erledigt) return
+                        erledigt = true
+                        // Warten, bis Logo-Bild und Layout fertig sind, dann abzeichnen.
+                        v.postDelayed({
+                            try {
+                                var hoehe = v.contentHeight * 2            // contentHeight ist CSS-px, Skalierung 2
+                                if (hoehe < 50) hoehe = 4000
+                                if (hoehe > 8000) hoehe = 8000
+                                val lp = v.layoutParams; lp.height = hoehe; v.layoutParams = lp
+                                v.measure(
+                                    View.MeasureSpec.makeMeasureSpec(breite, View.MeasureSpec.EXACTLY),
+                                    View.MeasureSpec.makeMeasureSpec(hoehe, View.MeasureSpec.EXACTLY))
+                                v.layout(0, 0, breite, hoehe)
+                                val bmp = Bitmap.createBitmap(breite, hoehe, Bitmap.Config.ARGB_8888)
+                                val c = Canvas(bmp); c.drawColor(Color.WHITE); v.draw(c)
+                                val fertig = weissAbschneiden(bmp)
+                                try { root.removeView(v); v.destroy() } catch (_: Exception) {}
+                                thread { druckeBitmap(fertig) }
+                            } catch (e: Exception) {
+                                try { root.removeView(v); v.destroy() } catch (_: Exception) {}
+                                melde("Vorlage-Fehler: ${e.message}")
+                                ergebnis(false, e.message ?: "Vorlage")
+                            }
+                        }, 900)
+                    }
                 }
+                wv.loadUrl(url)
+            } catch (e: Exception) {
+                melde("Vorlage-Start-Fehler: ${e.message}")
+                ergebnis(false, e.message ?: "Start")
             }
-            wv.layout(0, 0, breite, 6000)
-            wv.loadUrl(url)
         }
     }
 
@@ -288,6 +301,7 @@ class MainActivity : AppCompatActivity() {
             }
             EscPos.abschluss(b, marke)
             sendeBytes(drucker, b.toByteArray())
+            melde("Zettel gedruckt (${w}x${h})")   // Groesse zur Kontrolle; h sehr klein = leeres Rendern
             ergebnis(true, "gedruckt")
         } catch (e: Exception) {
             melde("Druckfehler: ${e.message}")
