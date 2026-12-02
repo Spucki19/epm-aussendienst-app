@@ -188,10 +188,12 @@ class MainActivity : AppCompatActivity() {
         try {
             val daten = JSONObject(json)
             val vorlage = daten.optString("vorlage_url", "").trim()
+            // Papiervorschub nach dem Zettel, vom Portal steuerbar (Zeilen). Tunebar ohne App-Neubau.
+            val feed = daten.optInt("feed", 4).coerceIn(0, 30)
             if (vorlage.isNotEmpty()) {
                 // Bevorzugter Weg: die im Portal gestaltete 384-px-Vorlage 1:1 als Bild drucken.
                 val url = if (vorlage.startsWith("http")) vorlage else PORTAL_BASIS + vorlage
-                drucktVorlage(url)
+                drucktVorlage(url, feed)
                 return
             }
 
@@ -222,7 +224,7 @@ class MainActivity : AppCompatActivity() {
      * eigentliche Druck wird danach in einen Hintergrund-Thread ausgelagert.
      */
     @SuppressLint("SetJavaScriptEnabled")
-    private fun drucktVorlage(url: String) {
+    private fun drucktVorlage(url: String, feed: Int) {
         runOnUiThread {
             try {
                 // Sehr breit auffangen, damit die Seite bei JEDER Display-Dichte komplett ins Bild
@@ -268,7 +270,7 @@ class MainActivity : AppCompatActivity() {
                                 val c = Canvas(bmp); c.drawColor(Color.WHITE); v.draw(c)
                                 val fertig = inhaltAusschnitt(bmp)
                                 try { root.removeView(v); v.destroy() } catch (_: Exception) {}
-                                thread { druckeBitmap(fertig) }
+                                thread { druckeBitmap(fertig, feed) }
                             } catch (e: Exception) {
                                 try { root.removeView(v); v.destroy() } catch (_: Exception) {}
                                 melde("Vorlage-Fehler: ${e.message}")
@@ -286,7 +288,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** Druckt ein fertiges Bild (z. B. die gerenderte Vorlage) als Raster, in Baendern. */
-    private fun druckeBitmap(bmp: Bitmap) {
+    private fun druckeBitmap(bmp: Bitmap, feed: Int) {
         try {
             val drucker = druckerOderMelde() ?: run { ergebnis(false, "Kein Drucker"); return }
             val marke = EscPos.markeAus(drucker.name)
@@ -304,9 +306,9 @@ class MainActivity : AppCompatActivity() {
                 EscPos.raster(b, teil, w, zeilen, false)   // nahtlos: kein LF zwischen Baendern
                 y += zeilen
             }
-            // Echter Papiervorschub nach dem Zettel: schiebt die Fusszeile ueber die Abrisskante
-            // und sorgt fuer sauberen Abstand zum naechsten Ticket (kein Bild -> kein Zuschnitt).
-            EscPos.vorschub(b, 11)
+            // Echter Papiervorschub nach dem Zettel (vom Portal steuerbar): schiebt die Fusszeile
+            // ueber die Abrisskante und sorgt fuer sauberen Abstand zum naechsten Ticket.
+            EscPos.vorschub(b, feed)
             EscPos.abschluss(b, marke)
             sendeBytes(drucker, b.toByteArray())
             melde("Zettel gedruckt (${w}x${h})")   // Groesse zur Kontrolle; h sehr klein = leeres Rendern
