@@ -225,20 +225,22 @@ class MainActivity : AppCompatActivity() {
     private fun drucktVorlage(url: String) {
         runOnUiThread {
             try {
-                val breite = 768   // 2x: Seite hat Viewport 384 -> Skalierung 2 -> scharfe Thermo-Schrift
+                // Sehr breit auffangen, damit die Seite bei JEDER Display-Dichte komplett ins Bild
+                // passt (384-px-Seite * Dichte < 1280). Danach wird der Rand weggeschnitten und der
+                // Inhalt mittig auf 384 gezogen -> nichts kann mehr rechts/unten abgeschnitten werden.
+                val breite = 1280
                 val wv = WebView(this)
                 with(wv.settings) {
                     javaScriptEnabled = true
                     domStorageEnabled = true
-                    loadWithOverviewMode = true   // Viewport (384) wird auf die View-Breite skaliert ->
-                    useWideViewPort = true        // Seite fuellt die Breite, dichte-unabhaengig
+                    loadWithOverviewMode = false
+                    useWideViewPort = false
                     blockNetworkImage = false
                 }
                 // WICHTIG: Der WebView MUSS im Fenster haengen, sonst zeichnet draw() nur Weiss.
-                // Darum unsichtbar (alpha 0) in den Content-Baum legen, nicht losgeloest rendern.
                 val root = findViewById<View>(android.R.id.content) as android.view.ViewGroup
                 wv.alpha = 0f
-                root.addView(wv, android.view.ViewGroup.LayoutParams(breite, 6000))
+                root.addView(wv, android.view.ViewGroup.LayoutParams(breite, 8000))
 
                 wv.webViewClient = object : WebViewClient() {
                     var erledigt = false
@@ -251,13 +253,14 @@ class MainActivity : AppCompatActivity() {
                         // Warten, bis Logo-Bild und Layout fertig sind, dann abzeichnen.
                         v.postDelayed({
                             try {
-                                var hoehe = v.contentHeight * 2 + 300      // grosszuegig; Weissraum wird danach weggeschnitten
-                                if (hoehe < 200) hoehe = 6000
-                                if (hoehe > 9000) hoehe = 9000
-                                val lp = v.layoutParams; lp.height = hoehe; v.layoutParams = lp
+                                // Volle Inhaltshoehe ueber measure() ermitteln (zuverlaessig, keine Dichte-Annahme).
                                 v.measure(
                                     View.MeasureSpec.makeMeasureSpec(breite, View.MeasureSpec.EXACTLY),
-                                    View.MeasureSpec.makeMeasureSpec(hoehe, View.MeasureSpec.EXACTLY))
+                                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+                                var hoehe = v.measuredHeight
+                                if (hoehe < 200) hoehe = 4000
+                                hoehe = (hoehe + 40).coerceAtMost(12000)
+                                val lp = v.layoutParams; lp.width = breite; lp.height = hoehe; v.layoutParams = lp
                                 v.layout(0, 0, breite, hoehe)
                                 val bmp = Bitmap.createBitmap(breite, hoehe, Bitmap.Config.ARGB_8888)
                                 val c = Canvas(bmp); c.drawColor(Color.WHITE); v.draw(c)
