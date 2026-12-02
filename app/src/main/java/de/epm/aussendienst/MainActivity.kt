@@ -304,6 +304,9 @@ class MainActivity : AppCompatActivity() {
                 EscPos.raster(b, teil, w, zeilen, false)   // nahtlos: kein LF zwischen Baendern
                 y += zeilen
             }
+            // Echter Papiervorschub nach dem Zettel: schiebt die Fusszeile ueber die Abrisskante
+            // und sorgt fuer sauberen Abstand zum naechsten Ticket (kein Bild -> kein Zuschnitt).
+            EscPos.vorschub(b, 11)
             EscPos.abschluss(b, marke)
             sendeBytes(drucker, b.toByteArray())
             melde("Zettel gedruckt (${w}x${h})")   // Groesse zur Kontrolle; h sehr klein = leeres Rendern
