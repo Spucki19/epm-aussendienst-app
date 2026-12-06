@@ -23,7 +23,7 @@ Antwort (Beispiel):
   "katalog": [ { "code": "…", "text": "…", "betrag": 30.0 } ],
   "whitelist": [ { "kba": "2125", "kennzeichen": "HRO-AB123", "von": null, "bis": null } ],
   "historie": [ { "kennzeichen": "HRO-AB123", "kba": "2125", "datum": "2026-12-05" } ],
-  "aktenzeichen": { "jahr": 26, "letzte_nummer": 10456 },
+  "aktenzeichen": { "quelle": "2", "jahr": 26, "letzte_nummer": 10456 },
   "stand": "2026-12-06T07:00:00+01:00"
 }
 ```
@@ -41,7 +41,8 @@ Antwort (Beispiel):
 ```json
 {
   "id": "c0b1…-uuid",
-  "aktenzeichen": "1261587101233",
+  "aktenzeichen": "226158710123",
+  "kassenzeichen": "2261587101233",
   "status": "abgeschlossen",
   "ma_nr": "1587",
   "erstellt": 1765000000000,
@@ -89,39 +90,21 @@ Antwort: `{"ok": true}`
 
 ## 4. Aktenzeichen und Prüfziffer
 
-Aufbau (13 Ziffern): `Q JJ MMMM LLLLL P`
+Das Handy vergibt die Nummer selbst, Parkhub **übernimmt** sie und zieht keine eigene.
 
-- `Q` Quelle (1 = Außendienst), `JJ` Jahr, `MMMM` MA-Nummer,
-  `LLLLL` laufende Nummer (5-stellig, jedes Jahr ab **10123**), `P` Prüfziffer (Pflicht).
-- Prüfziffer nach dem **Damm-Verfahren**: erkennt jeden Einzelziffer-Fehler und jeden
-  Zahlendreher benachbarter Ziffern, ergibt immer genau eine Ziffer 0–9.
-- Beispiel: `1 26 1587 10123` → Prüfziffer `3` → `1261587101233`.
+Aktenzeichen (12 Stellen): `Q JJ EEEE NNNNN`
 
-Referenz für Parkhub (Python), identisch zur App:
-
-```python
-DAMM = [
-    [0, 3, 1, 7, 5, 9, 8, 6, 4, 2], [7, 0, 9, 2, 1, 5, 4, 8, 6, 3],
-    [4, 2, 0, 6, 8, 7, 1, 3, 5, 9], [1, 7, 5, 0, 9, 8, 3, 4, 2, 6],
-    [6, 1, 2, 3, 0, 4, 5, 9, 7, 8], [3, 6, 7, 4, 2, 0, 9, 5, 8, 1],
-    [5, 8, 6, 9, 7, 2, 0, 1, 3, 4], [8, 9, 4, 5, 3, 6, 2, 0, 1, 7],
-    [9, 4, 3, 8, 6, 1, 7, 2, 0, 5], [2, 5, 8, 1, 4, 3, 6, 7, 9, 0],
-]
-
-def pruefziffer(ziffern: str) -> int:
-    z = 0
-    for c in ziffern:
-        z = DAMM[z][int(c)]
-    return z
-
-def aktenzeichen_gueltig(az: str) -> bool:
-    s = "".join(c for c in az if c.isdigit())
-    return len(s) == 13 and pruefziffer(s) == 0
-```
-
-Einsatz in Parkhub: Zahlungseingänge (Verwendungszweck), Bürger-Portal, Einsprüche,
-Eingaben im Büro. Bei ungültiger Prüfziffer kann Parkhub Kandidaten mit einer
-vertauschten oder einer falschen Ziffer vorschlagen, die gültig sind und existieren.
+- `Q` Quelle (1 = Kamera, 2 = Mobil/Außendienst), `JJ` Jahr, `EEEE` Einheit
+  (Außendienst = 4-stelliges MA-Kürzel), `NNNNN` laufende Nummer je Einheit und Jahr,
+  Start **10123**.
+- Kassenzeichen (13 Stellen) = Aktenzeichen + Prüfziffer (Pflicht).
+- Prüfziffer **Modulo 11** wie im bisherigen Fachverfahren und in Parkhub
+  (`aktenzeichen.py`): Gewichte von rechts zyklisch 2,3,4,5,6,7;
+  `rest = (11 − summe mod 11) mod 11`; bei `rest == 10` → 0.
+- Beispiel: Mobil, MA 1590, 2026 → Aktenzeichen `226159010123`,
+  Kassenzeichen `2261590101236`.
+- Die Quelle kann das Portal im Schichtpaket mitgeben:
+  `"aktenzeichen": {"quelle": "2", "jahr": 26, "letzte_nummer": 10456}`.
 
 ## 5. Erfassungsseiten (window.Parkguard)
 
@@ -130,7 +113,7 @@ Die Erfassungsseiten rufen die App über `window.Parkguard.*` auf (siehe
 
 1. `schichtBeginnen()` im WLAN → Ergebnis an `window.parkguardSchichtpaket(json)`.
 2. `fallAnlegen(json)` → `fotoSpeichern(...)` → `fallDrucken(id)` liefert das Aktenzeichen
-   → Druck über `window.Parkflow.drucke(...)` → Ticketfoto → `fallAbschliessen(id)`.
+   und das Kassenzeichen → Druck über `window.Parkflow.drucke(...)` → Ticketfoto → `fallAbschliessen(id)`.
 3. „Fahrer weggefahren": `daten.weggefahren = true` + Foto `leere_stelle`, dann direkt
    `fallAbschliessen(id)` (Aktenzeichen wird dabei vergeben).
 4. Korrektur vor Ort: `fallKorrigieren(id, "kennzeichen" | "adresse", begruendung)`

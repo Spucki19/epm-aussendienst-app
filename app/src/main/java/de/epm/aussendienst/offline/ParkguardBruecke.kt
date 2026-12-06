@@ -95,10 +95,11 @@ class ParkguardBruecke(private val ctx: Context, private val nachJs: (String) ->
         }))
     }
 
-    /** Vor dem Druck: vergibt das Aktenzeichen (mit Pruefziffer). Nachdruck liefert dasselbe Aktenzeichen. */
+    /** Vor dem Druck: vergibt Aktenzeichen + Kassenzeichen (mit Pruefziffer). Nachdruck liefert dieselben. */
     @JavascriptInterface
     fun fallDrucken(id: String): String = sicher {
-        JSONObject().put("aktenzeichen", ws.fallDrucken(id, maNr()))
+        val nr = ws.fallDrucken(id, maNr())
+        JSONObject().put("aktenzeichen", nr.aktenzeichen).put("kassenzeichen", nr.kassenzeichen)
     }
 
     @JavascriptInterface
@@ -143,7 +144,7 @@ class ParkguardBruecke(private val ctx: Context, private val nachJs: (String) ->
     @JavascriptInterface
     fun jetztUebertragen(): String = sicher { Hintergrund.jetztUebertragen(ctx); JSONObject() }
 
-    /** Pruefziffer-Kontrolle fuer Eingaben auf dem Geraet. */
+    /** Pruefziffer-Kontrolle fuer Eingaben auf dem Geraet (13-stelliges Kassenzeichen). */
     @JavascriptInterface
-    fun aktenzeichenGueltig(az: String): Boolean = Aktenzeichen.istGueltig(az)
+    fun kassenzeichenGueltig(kz: String): Boolean = Aktenzeichen.kassenzeichenGueltig(kz)
 }

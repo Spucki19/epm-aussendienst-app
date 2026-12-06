@@ -28,6 +28,7 @@ class OfflineDb private constructor(ctx: Context) :
             CREATE TABLE faelle (
                 id TEXT PRIMARY KEY,
                 aktenzeichen TEXT UNIQUE,
+                kassenzeichen TEXT,
                 status TEXT NOT NULL,
                 daten TEXT NOT NULL,
                 erstellt INTEGER NOT NULL,

@@ -88,17 +88,21 @@ class Warteschlange(private val ctx: Context) {
     }
 
     /**
-     * Wird unmittelbar vor dem Druck aufgerufen: vergibt das Aktenzeichen (falls noch keins)
-     * und setzt den Fall auf "gedruckt". Ein erneuter Aufruf (Nachdruck) liefert dasselbe Aktenzeichen.
+     * Wird unmittelbar vor dem Druck aufgerufen: vergibt Aktenzeichen und Kassenzeichen (falls noch
+     * keins) und setzt den Fall auf "gedruckt". Ein erneuter Aufruf (Nachdruck) liefert dieselben Nummern.
      */
-    fun fallDrucken(id: String, maNr: String): String {
+    fun fallDrucken(id: String, maNr: String): Aktenzeichen.Nummer {
         val f = fall(id) ?: throw IllegalArgumentException("Fall unbekannt: $id")
         val vorhanden = f.optString("aktenzeichen", "")
-        if (vorhanden.isNotEmpty() && vorhanden != "null") return vorhanden
+        if (vorhanden.isNotEmpty() && vorhanden != "null") {
+            return Aktenzeichen.Nummer(vorhanden, Aktenzeichen.kassenzeichen(vorhanden))
+        }
         check(f.getString("status") == Status.IN_ARBEIT) { "Fall hat keinen druckbaren Status" }
-        val az = Aktenzeichen.naechstes(db, maNr)
-        setze(id, ContentValues().apply { put("aktenzeichen", az); put("status", Status.GEDRUCKT) })
-        return az
+        val nr = Aktenzeichen.naechstes(db, maNr)
+        setze(id, ContentValues().apply {
+            put("aktenzeichen", nr.aktenzeichen); put("kassenzeichen", nr.kassenzeichen); put("status", Status.GEDRUCKT)
+        })
+        return nr
     }
 
     /**

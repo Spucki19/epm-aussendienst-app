@@ -128,7 +128,8 @@ class Uebertragung(private val ctx: Context) {
 
     private fun fallNachricht(f: JSONObject, maNr: String?): JSONObject = JSONObject().apply {
         put("id", f.getString("id"))
-        put("aktenzeichen", f.opt("aktenzeichen"))
+        put("aktenzeichen", f.opt("aktenzeichen"))        // 12 Stellen, vom Handy vergeben -> Parkhub uebernimmt
+        put("kassenzeichen", f.opt("kassenzeichen"))      // 13 Stellen = Aktenzeichen + Pruefziffer (Modulo 11)
         put("status", f.getString("status"))
         put("ma_nr", maNr ?: JSONObject.NULL)
         put("erstellt", f.getLong("erstellt"))
@@ -215,6 +216,7 @@ class SchichtpaketSpeicher(ctx: Context) {
         if (maNr.isNotEmpty()) db.metaSchreiben("ma_nr", maNr)
         p.optJSONObject("aktenzeichen")?.let { az ->
             val jahr2 = az.optInt("jahr", Aktenzeichen.aktuellesJahr2()) % 100
+            az.optString("quelle", "").takeIf { it.length == 1 }?.let { db.metaSchreiben("az_quelle", it) }
             val letzte = if (az.isNull("letzte_nummer")) null else az.optInt("letzte_nummer")
             if (maNr.isNotEmpty()) Aktenzeichen.serverStandUebernehmen(db, maNr, jahr2, letzte)
         }
