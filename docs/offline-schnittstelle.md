@@ -24,11 +24,16 @@ Antwort (Beispiel):
   "whitelist": [ { "kba": "2125", "kennzeichen": "HRO-AB123", "von": null, "bis": null } ],
   "historie": [ { "kennzeichen": "HRO-AB123", "kba": "2125", "datum": "2026-12-05" } ],
   "aktenzeichen": { "quelle": "2", "jahr": 26, "letzte_nummer": 10456 },
+  "zahlung": { "kontoinhaber": "…", "iban": "DE…", "iban_anzeige": "DE.. .... ....", "bic": "…",
+               "bank": "…", "absender": "…", "registerinfo": "…", "kontakt": "…" },
   "stand": "2026-12-06T07:00:00+01:00"
 }
 ```
 
 - `modus`: `fest` = nur zugewiesene Objekte, `springer` = alle manuell bestreiften Objekte.
+- `katalog[].betrag` und `zahlung` braucht die App für das **Offline-Ticket**
+  (Betrag, Bankblock, GiroCode). Das Drucklogo holt die App bei Schichtbeginn von
+  `/mobil/drucklogo.png` und speichert es auf dem Gerät.
 - `historie`: nur Kennzeichen, Objekt, Datum der letzten 30 Tage (keine Halterdaten).
 - `aktenzeichen.letzte_nummer`: höchste laufende Nummer, die der Server für diesen MA im
   laufenden Jahr kennt (oder `null`). Kennt das Gerät den MA noch nicht, zählt es
@@ -122,6 +127,8 @@ Die Erfassungsseiten rufen die App über `window.Parkguard.*` auf (siehe
    Erinnerung jede Stunde, solange etwas offen ist.
 6. Ohne Abgleich seit über 24 Stunden lehnt `fallAnlegen` neue Fälle ab.
 
-**Offen für Schritt 1:** Der Ticketdruck lädt die Druckvorlage heute vom Portal
-(`vorlage_url`). Für den Offline-Druck muss die Vorlage mit in die App bzw. lokal
-gerendert werden.
+**Offline-Druck:** `window.Parkguard.ticketDrucken(id)` vergibt die Nummern, füllt die
+lokale Thermo-Vorlage (`app/src/main/assets/ticket/thermo.html`, gleiches Layout wie die
+Portal-Vorlage) und druckt sie per Bluetooth. Als Zahlnummer steht das **Kassenzeichen**
+(13 Stellen, mit Prüfziffer) auf dem Ticket und im GiroCode-Verwendungszweck.
+Zeuge = Einheit/MA-Kürzel (Stellen 4–7 des Aktenzeichens).

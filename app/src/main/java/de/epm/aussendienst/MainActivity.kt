@@ -117,7 +117,9 @@ class MainActivity : AppCompatActivity() {
         web.addJavascriptInterface(Bruecke(), "Parkflow")
         // Offline-Betrieb: lokaler Speicher, Warteschlange, Aktenzeichen (window.Parkguard.*)
         web.addJavascriptInterface(
-            ParkguardBruecke(this) { js -> runOnUiThread { web.evaluateJavascript(js, null) } },
+            ParkguardBruecke(this,
+                nachJs = { js -> runOnUiThread { web.evaluateJavascript(js, null) } },
+                druckeHtml = { html -> drucktVorlage("", 0, html) }),
             "Parkguard")
         Hintergrund.einrichten(this)
         netzBeobachten()
@@ -252,7 +254,7 @@ class MainActivity : AppCompatActivity() {
      * eigentliche Druck wird danach in einen Hintergrund-Thread ausgelagert.
      */
     @SuppressLint("SetJavaScriptEnabled")
-    private fun drucktVorlage(url: String, feed: Int) {
+    private fun drucktVorlage(url: String, feed: Int, html: String? = null) {
         runOnUiThread {
             try {
                 // Sehr breit auffangen, damit die Seite bei JEDER Display-Dichte komplett ins Bild
@@ -307,7 +309,12 @@ class MainActivity : AppCompatActivity() {
                         }, 900)
                     }
                 }
-                wv.loadUrl(url)
+                if (html != null) {
+                    // Offline-Ticket: lokal gefuellte Vorlage, kein Netz noetig
+                    wv.loadDataWithBaseURL("file:///android_asset/ticket/", html, "text/html", "utf-8", null)
+                } else {
+                    wv.loadUrl(url)
+                }
             } catch (e: Exception) {
                 melde("Vorlage-Start-Fehler: ${e.message}")
                 ergebnis(false, e.message ?: "Start")

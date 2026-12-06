@@ -34,4 +34,6 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.0")
     // Hintergrund-Uebertragung und stuendliche Erinnerung (auch bei geschlossener App)
     implementation("androidx.work:work-runtime-ktx:2.9.1")
+    // GiroCode (QR) fuer das Offline-Ticket
+    implementation("com.google.zxing:core:3.5.3")
 }

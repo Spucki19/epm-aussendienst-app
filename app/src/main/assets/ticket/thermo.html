@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=384, initial-scale=1">
+<title>Ticket</title>
+<style>
+  /* Thermo-Druckvorlage fuer den Offline-Druck: exakt 384 px breit (58-mm-Bon), rein schwarz/weiss.
+     Gleiches Layout wie die Portal-Vorlage; die App fuellt die Platzhalter lokal aus dem Fall. */
+  *{ -webkit-print-color-adjust:exact; print-color-adjust:exact; box-sizing:border-box; }
+  html,body{ margin:0; padding:0; background:#fff; color:#000; }
+  body{ width:384px; font-family:Arial,"Helvetica Neue",sans-serif; font-weight:600; -webkit-font-smoothing:none; }
+  .bon{ width:384px; padding:10px 14px 16px; }
+  .logo{ display:block; width:100%; max-width:356px; margin:2px auto 4px; }
+  .abt{ font-size:15px; font-weight:700; text-align:center; letter-spacing:.5px; }
+  .hr{ border:0; border-top:2px dashed #000; margin:10px 0; }
+  .hr.stark{ border-top:3px solid #000; }
+  .titel{ font-size:26px; font-weight:800; text-align:center; line-height:1.12; margin:8px 0; }
+  .feld{ margin:8px 0; }
+  .feld .k{ font-size:14px; font-weight:700; text-transform:uppercase; letter-spacing:.5px; }
+  .feld .v{ font-size:21px; font-weight:800; line-height:1.15; word-break:break-word; }
+  .reihe{ display:flex; gap:12px; margin:8px 0; }
+  .reihe .feld{ margin:0; flex:1; }
+  .gross .k{ font-size:15px; }
+  .gross .v{ font-size:33px; letter-spacing:1px; line-height:1.0; margin-top:1px; }
+  .az .v{ font-size:35px; }
+  .bank{ margin:8px 0; font-size:18px; font-weight:700; line-height:1.3; }
+  .bank .intro{ font-size:15px; font-weight:600; margin-bottom:1px; }
+  .bank .mono{ font-size:19px; letter-spacing:.3px; }
+  .merk{ font-size:20px; font-weight:800; margin:8px 0; line-height:1.3; }
+  .giro{ text-align:center; margin:12px 0 4px; }
+  .giro .txt{ font-size:15px; font-weight:600; line-height:1.4; }
+  .giro svg{ display:block; margin:8px auto 4px; width:220px; height:220px; }
+  .giro .cap{ font-size:13px; font-weight:700; letter-spacing:.5px; }
+  .fuss{ text-align:center; font-size:14px; font-weight:600; line-height:1.5; margin-top:6px; }
+  .fuss .merkfuss{ font-weight:800; margin-bottom:4px; }
+  .abrisslinie{ border:0; border-top:2px dashed #000; margin:10px 0 2px; }
+  /* Unsichtbarer Vorschub-Block (zu hell fuer den Thermodruck), schiebt Papier nach. */
+  .feedblock{ height:360px; background:#a0a0a0; }
+</style></head>
+<body>
+<div class="bon">
+  {{LOGO}}
+  <div class="abt">Abt. Parkraum&uuml;berwachung</div>
+
+  <hr class="hr stark">
+  <div class="titel">Zahlungsaufforderung<br>wegen Parkversto&szlig;</div>
+  <hr class="hr stark">
+
+  <div class="feld"><div class="k">Datum / Uhrzeit</div><div class="v">{{TATZEIT}}</div></div>
+  <div class="feld"><div class="k">Ort</div><div class="v">{{TATORT}}</div></div>
+  <div class="reihe">
+    <div class="feld"><div class="k">Kennzeichen</div><div class="v">{{KENNZEICHEN}}</div></div>
+    <div class="feld"><div class="k">Fahrzeugtyp</div><div class="v">{{FAHRZEUG}}</div></div>
+  </div>
+  <div class="feld"><div class="k">Tatvorwurf: {{TATBESTAND_CODE}}</div><div class="v">{{TATBESTAND_TEXT}}</div></div>
+
+  {{BETRAG_BLOCK}}
+  <div class="feld gross az"><div class="k">Aktenzeichen</div><div class="v">{{ZAHLNUMMER}}</div></div>
+  <div class="feld"><div class="k">Zeuge</div><div class="v">{{ZEUGE}}</div></div>
+
+  <hr class="hr">
+  <div class="bank">
+    <div class="intro">Bitte &uuml;berweisen Sie den Betrag an:</div>
+    {{KONTOINHABER}}<br>
+    <span class="mono">{{IBAN}}</span><br>
+    {{BIC_ZEILE}}
+    {{BANK}}
+  </div>
+  <div class="merk">Bitte unbedingt das Aktenzeichen<br>{{ZAHLNUMMER}} angeben!</div>
+
+  {{GIRO_BLOCK}}
+
+  <hr class="hr stark">
+  <div class="fuss">
+    <div class="merkfuss">Bitte das Aktenzeichen {{ZAHLNUMMER}} angeben!</div>
+    {{ABSENDER}}<br>
+    {{REGISTERINFO}}<br>
+    {{KONTAKT}}<br>
+    Im Auftrag des Eigent&uuml;mers
+  </div>
+  <hr class="abrisslinie">
+  <div class="feedblock"></div>
+</div>
+</body></html>

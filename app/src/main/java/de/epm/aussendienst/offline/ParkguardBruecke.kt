@@ -13,7 +13,11 @@ import kotlin.concurrent.thread
  * Die Seiten arbeiten damit komplett gegen den lokalen Speicher; ob Netz da ist, spielt
  * fuer die Erfassung keine Rolle.
  */
-class ParkguardBruecke(private val ctx: Context, private val nachJs: (String) -> Unit) {
+class ParkguardBruecke(
+    private val ctx: Context,
+    private val nachJs: (String) -> Unit,
+    private val druckeHtml: (String) -> Unit,
+) {
 
     private val db = OfflineDb.von(ctx)
     private val ws = Warteschlange(ctx)
@@ -99,6 +103,19 @@ class ParkguardBruecke(private val ctx: Context, private val nachJs: (String) ->
     @JavascriptInterface
     fun fallDrucken(id: String): String = sicher {
         val nr = ws.fallDrucken(id, maNr())
+        JSONObject().put("aktenzeichen", nr.aktenzeichen).put("kassenzeichen", nr.kassenzeichen)
+    }
+
+    /**
+     * Ticket drucken, komplett offline: vergibt (falls noch nicht geschehen) Aktenzeichen und
+     * Kassenzeichen, fuellt die lokale Thermo-Vorlage und druckt sie per Bluetooth.
+     * Rueckmeldung wie bisher ueber window.parkflowDruckFertig(ok, text). Nachdruck = gleiche Nummern.
+     */
+    @JavascriptInterface
+    fun ticketDrucken(id: String): String = sicher {
+        val nr = ws.fallDrucken(id, maNr())
+        val fall = ws.fall(id) ?: throw IllegalArgumentException("Fall unbekannt: $id")
+        druckeHtml(TicketVorlage.html(ctx, fall, nr, paket.lesen()))
         JSONObject().put("aktenzeichen", nr.aktenzeichen).put("kassenzeichen", nr.kassenzeichen)
     }
 

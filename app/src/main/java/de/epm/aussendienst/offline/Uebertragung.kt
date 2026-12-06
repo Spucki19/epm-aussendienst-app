@@ -23,6 +23,7 @@ object Portal {
     const val PFAD_SCHICHTPAKET = "/api/v1/parkguard/schichtpaket"
     const val PFAD_FALL = "/api/v1/parkguard/fall"
     const val PFAD_FOTO = "/api/v1/parkguard/foto"
+    const val PFAD_DRUCKLOGO = "/mobil/drucklogo.png"
 
     /** Wie im Rest der App: dem eigenen Portal-Zertifikat vertrauen, aber NUR fuer den eigenen Host. */
     private val eigenerKontext: SSLContext by lazy {
@@ -200,7 +201,20 @@ class Uebertragung(private val ctx: Context) {
         con.disconnect()
         if (code !in 200..299) throw IllegalStateException("HTTP $code ${text.take(200)}")
         SchichtpaketSpeicher(ctx).speichern(text)
+        drucklogoHolen(token)
         return text
+    }
+
+    /** Drucklogo einmal pro Schicht holen und fuer den Offline-Druck speichern (Fehler sind egal). */
+    private fun drucklogoHolen(token: String?) {
+        try {
+            val con = Portal.oeffne(Portal.PFAD_DRUCKLOGO, token)
+            if (con.responseCode in 200..299) {
+                val bytes = con.inputStream.use { it.readBytes() }
+                if (bytes.size > 100) TicketVorlage.logoDatei(ctx).writeBytes(bytes)
+            }
+            con.disconnect()
+        } catch (_: Exception) { /* altes Logo bleibt, Ticket geht notfalls ohne Logo */ }
     }
 }
 
