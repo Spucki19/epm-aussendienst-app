@@ -1,0 +1,225 @@
+package de.epm.aussendienst.offline
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.SecureRandom
+import java.security.cert.X509Certificate
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManager
+import javax.net.ssl.X509TrustManager
+
+/** Adressen des Portals (Parkflow-Server). */
+object Portal {
+    const val BASIS = "https://parkflow.parkarea-solutions.de:18443"
+    const val HOST = "parkflow.parkarea-solutions.de"
+
+    // Endpunkte fuer den Offline-Betrieb (Gegenstueck im Portal: docs/offline-schnittstelle.md)
+    const val PFAD_SCHICHTPAKET = "/api/v1/parkguard/schichtpaket"
+    const val PFAD_FALL = "/api/v1/parkguard/fall"
+    const val PFAD_FOTO = "/api/v1/parkguard/foto"
+
+    /** Wie im Rest der App: dem eigenen Portal-Zertifikat vertrauen, aber NUR fuer den eigenen Host. */
+    private val eigenerKontext: SSLContext by lazy {
+        val tm = arrayOf<TrustManager>(object : X509TrustManager {
+            override fun checkClientTrusted(c: Array<out X509Certificate>?, a: String?) {}
+            override fun checkServerTrusted(c: Array<out X509Certificate>?, a: String?) {}
+            override fun getAcceptedIssuers(): Array<X509Certificate> = arrayOf()
+        })
+        SSLContext.getInstance("TLS").apply { init(null, tm, SecureRandom()) }
+    }
+
+    fun oeffne(pfad: String, token: String?): HttpURLConnection {
+        val url = URL(BASIS + pfad)
+        val con = url.openConnection() as HttpURLConnection
+        if (con is HttpsURLConnection && url.host == HOST) {
+            con.sslSocketFactory = eigenerKontext.socketFactory
+            con.hostnameVerifier = javax.net.ssl.HostnameVerifier { h, _ -> h == HOST }
+        }
+        con.connectTimeout = 15_000
+        con.readTimeout = 60_000
+        if (!token.isNullOrBlank()) con.setRequestProperty("Authorization", "Bearer $token")
+        con.setRequestProperty("X-Parkguard-Version", "offline-1")
+        return con
+    }
+}
+
+/** Netzzustand des Geraets. */
+object Netz {
+    fun online(ctx: Context): Boolean = caps(ctx)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+
+    /** WLAN (bzw. nicht getaktetes Netz): Originalfotos in voller Groesse erlaubt. */
+    fun wlan(ctx: Context): Boolean {
+        val c = caps(ctx) ?: return false
+        return c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+            c.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ||
+            c.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+    }
+
+    private fun caps(ctx: Context): NetworkCapabilities? {
+        val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val n = cm.activeNetwork ?: return null
+        return cm.getNetworkCapabilities(n)
+    }
+}
+
+/**
+ * Uebertraegt die Warteschlange zum Portal.
+ *
+ * Reihenfolge:
+ *  1. Falldaten (klein, gehen immer zuerst). Jeder Fall hat eine feste ID -> der Server legt ihn
+ *     auch bei doppeltem Eingang nur einmal an.
+ *  2. Fotos: ueber Mobilfunk verkleinert, im WLAN das Original. Kleine Fotos werden spaeter im WLAN
+ *     durch die Originale ersetzt.
+ *  3. Aufraeumen: Fall und Dateien werden erst geloescht, wenn Fall und alle Originale bestaetigt sind.
+ */
+class Uebertragung(private val ctx: Context) {
+
+    private val db = OfflineDb.von(ctx)
+    private val ws = Warteschlange(ctx)
+
+    data class Ergebnis(val faelle: Int, val fotos: Int, val fehler: Int)
+
+    @Synchronized
+    fun lauf(): Ergebnis {
+        if (!Netz.online(ctx)) return Ergebnis(0, 0, 0)
+        val token = db.metaLesen("geraete_token")
+        val maNr = db.metaLesen("ma_nr")
+        val wlan = Netz.wlan(ctx)
+        var faelle = 0; var fotos = 0; var fehler = 0
+
+        // 1 + 2: offene Faelle mit ihren Fotos
+        for (id in ws.zuUebertragen()) {
+            val f = ws.fall(id) ?: continue
+            try {
+                val antwort = postJson(Portal.PFAD_FALL, token, fallNachricht(f, maNr))
+                if (!antwort.optBoolean("ok", false)) throw IllegalStateException(antwort.optString("fehler", "Server lehnt ab"))
+                ws.alsUebertragenMarkieren(id)
+                faelle++
+            } catch (e: Exception) {
+                ws.fehlerVermerken(id, e.message ?: e.javaClass.simpleName)
+                fehler++
+                continue
+            }
+            for (foto in ws.fotos(id)) {
+                if (fotoSenden(foto, token, wlan)) fotos++ else fehler++
+            }
+        }
+
+        // 2b: im WLAN die Originale nachreichen (Faelle, die ueber Mobilfunk schon raus sind)
+        if (wlan) {
+            for (foto in ws.fotosOhneOriginal()) {
+                if (fotoSenden(foto, token, true)) fotos++ else fehler++
+            }
+        }
+
+        // 3
+        ws.aufraeumen()
+        if (fehler == 0) db.metaSchreiben("letzte_uebertragung", System.currentTimeMillis().toString())
+        // Stand der laufenden Nummer mitteilen (fuer Geraetewechsel)
+        if (maNr != null) Aktenzeichen.letzteNummer(db, maNr)?.let { db.metaSchreiben("gemeldete_nummer", it.toString()) }
+        return Ergebnis(faelle, fotos, fehler)
+    }
+
+    private fun fallNachricht(f: JSONObject, maNr: String?): JSONObject = JSONObject().apply {
+        put("id", f.getString("id"))
+        put("aktenzeichen", f.opt("aktenzeichen"))
+        put("status", f.getString("status"))
+        put("ma_nr", maNr ?: JSONObject.NULL)
+        put("erstellt", f.getLong("erstellt"))
+        put("korrektur_von", f.opt("korrektur_von"))
+        put("ersetzt_durch", f.opt("ersetzt_durch"))
+        put("offline_erfasst", true)
+        put("daten", f.getJSONObject("daten"))
+        put("fotos", org.json.JSONArray().apply {
+            for (p in ws.fotos(f.getString("id"))) put(JSONObject().apply {
+                put("id", p.getString("id")); put("art", p.getString("art")); put("sha256", p.getString("sha256"))
+                put("aufgenommen", p.getLong("aufgenommen")); put("lat", p.opt("lat")); put("lon", p.opt("lon"))
+            })
+        })
+        if (maNr != null) put("letzte_nummer", Aktenzeichen.letzteNummer(db, maNr) ?: JSONObject.NULL)
+    }
+
+    /** Ein Foto senden. Im WLAN das Original, sonst (falls noch nicht geschehen) die kleine Fassung. */
+    private fun fotoSenden(foto: JSONObject, token: String?, wlan: Boolean): Boolean {
+        if (foto.getBoolean("original_ok")) return true
+        if (!wlan && foto.getBoolean("klein_ok")) return true   // klein ist schon da, Original folgt im WLAN
+        val original = wlan
+        val datei = File(foto.getString(if (original) "datei" else "datei_klein"))
+        if (!datei.exists()) return false
+        return try {
+            val con = Portal.oeffne(Portal.PFAD_FOTO, token)
+            con.requestMethod = "POST"
+            con.doOutput = true
+            con.setRequestProperty("Content-Type", "image/jpeg")
+            con.setRequestProperty("X-Foto-Id", foto.getString("id"))
+            con.setRequestProperty("X-Fall-Id", foto.getString("fall_id"))
+            con.setRequestProperty("X-Foto-Art", foto.getString("art"))
+            con.setRequestProperty("X-Foto-Sha256", foto.getString("sha256"))   // immer die Pruefsumme des ORIGINALS
+            con.setRequestProperty("X-Foto-Stufe", if (original) "original" else "klein")
+            con.setFixedLengthStreamingMode(datei.length())
+            con.outputStream.use { out -> datei.inputStream().use { it.copyTo(out) } }
+            val ok = con.responseCode in 200..299 && JSONObject(con.inputStream.bufferedReader().readText()).optBoolean("ok", false)
+            con.disconnect()
+            if (ok) ws.fotoMarkieren(foto.getString("id"), original)
+            ok
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun postJson(pfad: String, token: String?, body: JSONObject): JSONObject {
+        val con = Portal.oeffne(pfad, token)
+        con.requestMethod = "POST"
+        con.doOutput = true
+        con.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        con.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+        val code = con.responseCode
+        val text = (if (code in 200..299) con.inputStream else con.errorStream)?.bufferedReader()?.readText() ?: ""
+        con.disconnect()
+        if (code !in 200..299) throw IllegalStateException("HTTP $code ${text.take(200)}")
+        return if (text.isBlank()) JSONObject() else JSONObject(text)
+    }
+
+    /**
+     * Schichtpaket vom Server holen (bei Schichtbeginn im WLAN). Uebernimmt MA-Nummer und den
+     * Aktenzeichen-Stand des Servers. Liefert das Paket als JSON-Text.
+     */
+    fun schichtpaketHolen(): String {
+        val token = db.metaLesen("geraete_token")
+        val con = Portal.oeffne(Portal.PFAD_SCHICHTPAKET, token)
+        con.requestMethod = "GET"
+        val code = con.responseCode
+        val text = (if (code in 200..299) con.inputStream else con.errorStream)?.bufferedReader()?.readText() ?: ""
+        con.disconnect()
+        if (code !in 200..299) throw IllegalStateException("HTTP $code ${text.take(200)}")
+        SchichtpaketSpeicher(ctx).speichern(text)
+        return text
+    }
+}
+
+/** Ablage und Auswertung des Schichtpakets. */
+class SchichtpaketSpeicher(ctx: Context) {
+    private val db = OfflineDb.von(ctx)
+
+    fun speichern(json: String) {
+        val p = JSONObject(json)
+        val jetzt = System.currentTimeMillis()
+        db.paketSchreiben("schichtpaket", json, jetzt)
+        val maNr = p.optString("ma_nr", "")
+        if (maNr.isNotEmpty()) db.metaSchreiben("ma_nr", maNr)
+        p.optJSONObject("aktenzeichen")?.let { az ->
+            val jahr2 = az.optInt("jahr", Aktenzeichen.aktuellesJahr2()) % 100
+            val letzte = if (az.isNull("letzte_nummer")) null else az.optInt("letzte_nummer")
+            if (maNr.isNotEmpty()) Aktenzeichen.serverStandUebernehmen(db, maNr, jahr2, letzte)
+        }
+        db.metaSchreiben("letzter_abgleich", jetzt.toString())
+    }
+
+    fun lesen(): String? = db.paketLesen("schichtpaket")
+}

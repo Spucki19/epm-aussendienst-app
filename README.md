@@ -6,6 +6,8 @@ Eigene Android-App für den EPM-Außendienst. Aufbau in Stufen:
   Bixolon SPP-R200III und druckt einen Testbeleg direkt per Bluetooth (ESC/POS), ohne Auswahl.
 - Stufe 2: Vollbild auf das EPM-Portal, Zettel druckt automatisch mit Logo.
 - Stufe 3: GPS-Geofence für Schichtbeginn/-ende.
+- **Offline-Betrieb (in Arbeit):** lokaler Speicher, Warteschlange, Aktenzeichen mit Prüfziffer,
+  Hintergrund-Übertragung und stündliche Erinnerung. Schnittstelle: `docs/offline-schnittstelle.md`.
 
 ## APK bekommen (ohne Android Studio)
 

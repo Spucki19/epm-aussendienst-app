@@ -11,6 +11,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- GPS fuer Schichtbeginn/-ende (Stufe 3) und Standortnachweis -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- Erinnerung an nicht uebertragene Faelle (Android 13+) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <application

@@ -11,6 +11,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.net.ConnectivityManager
+import android.net.Network
 import android.net.Uri
 import android.net.http.SslError
 import android.os.Build
@@ -29,6 +31,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import de.epm.aussendienst.offline.Hintergrund
+import de.epm.aussendienst.offline.ParkguardBruecke
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.net.URL
@@ -111,6 +115,12 @@ class MainActivity : AppCompatActivity() {
             }
         }
         web.addJavascriptInterface(Bruecke(), "Parkflow")
+        // Offline-Betrieb: lokaler Speicher, Warteschlange, Aktenzeichen (window.Parkguard.*)
+        web.addJavascriptInterface(
+            ParkguardBruecke(this) { js -> runOnUiThread { web.evaluateJavascript(js, null) } },
+            "Parkguard")
+        Hintergrund.einrichten(this)
+        netzBeobachten()
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -133,7 +143,25 @@ class MainActivity : AppCompatActivity() {
             != PackageManager.PERMISSION_GRANTED) {
             noetig.add(Manifest.permission.ACCESS_FINE_LOCATION)
         }
+        // Android 13+: Erinnerung "Faelle nicht uebertragen" braucht die Benachrichtigungs-Erlaubnis
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+            != PackageManager.PERMISSION_GRANTED) {
+            noetig.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
         if (noetig.isNotEmpty()) ActivityCompat.requestPermissions(this, noetig.toTypedArray(), REQ)
+    }
+
+    /** Sobald das Geraet Netz bekommt (z. B. zu Hause im WLAN), sofort die Warteschlange uebertragen. */
+    private fun netzBeobachten() {
+        val cm = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
+        try {
+            cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    Hintergrund.jetztUebertragen(this@MainActivity)
+                }
+            })
+        } catch (_: Exception) { /* Hintergrund-Aufgaben uebertragen trotzdem regelmaessig */ }
     }
 
     /** Vom Portal aufrufbare Schnittstelle (window.Parkflow.*). */

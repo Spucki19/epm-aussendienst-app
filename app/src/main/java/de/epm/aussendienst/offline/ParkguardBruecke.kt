@@ -1,0 +1,149 @@
+package de.epm.aussendienst.offline
+
+import android.content.Context
+import android.util.Base64
+import android.webkit.JavascriptInterface
+import org.json.JSONObject
+import kotlin.concurrent.thread
+
+/**
+ * Schnittstelle fuer die Erfassungsseiten: window.Parkguard.*
+ *
+ * Alle Methoden liefern JSON-Text: {"ok":true, ...} oder {"ok":false,"fehler":"..."}.
+ * Die Seiten arbeiten damit komplett gegen den lokalen Speicher; ob Netz da ist, spielt
+ * fuer die Erfassung keine Rolle.
+ */
+class ParkguardBruecke(private val ctx: Context, private val nachJs: (String) -> Unit) {
+
+    private val db = OfflineDb.von(ctx)
+    private val ws = Warteschlange(ctx)
+    private val paket = SchichtpaketSpeicher(ctx)
+
+    /** Neue Erfassungen sind nur erlaubt, wenn der letzte Abgleich hoechstens 24 Stunden her ist. */
+    private val OFFLINE_GRENZE_MS = 24L * 60 * 60 * 1000
+
+    private inline fun sicher(block: () -> JSONObject): String = try {
+        block().put("ok", true).toString()
+    } catch (e: Exception) {
+        JSONObject().put("ok", false).put("fehler", e.message ?: e.javaClass.simpleName).toString()
+    }
+
+    private fun maNr(): String = db.metaLesen("ma_nr") ?: throw IllegalStateException("Kein Schichtpaket geladen (MA-Nummer fehlt)")
+
+    private fun erfassungErlaubt(): Boolean {
+        val letzter = db.metaLesen("letzter_abgleich")?.toLongOrNull() ?: return false
+        return System.currentTimeMillis() - letzter <= OFFLINE_GRENZE_MS
+    }
+
+    // ---------------- Einrichtung & Schicht ----------------
+
+    /** Einmalig im Buero: Geraete-Schluessel hinterlegen (kommt aus Parkhub, steht NIE im Quellcode). */
+    @JavascriptInterface
+    fun geraetEinrichten(token: String): String = sicher {
+        require(token.length >= 16) { "Geraete-Schluessel ungueltig" }
+        db.metaSchreiben("geraete_token", token)
+        JSONObject()
+    }
+
+    @JavascriptInterface
+    fun eingerichtet(): Boolean = !db.metaLesen("geraete_token").isNullOrBlank()
+
+    /** Schichtbeginn (im WLAN): Paket holen. Ergebnis kommt asynchron an window.parkguardSchichtpaket(json). */
+    @JavascriptInterface
+    fun schichtBeginnen() {
+        thread {
+            val antwort = sicher {
+                Uebertragung(ctx).lauf()                     // erst alles Offene loswerden
+                JSONObject(Uebertragung(ctx).schichtpaketHolen())
+                db.metaSchreiben("schicht_aktiv", "1")
+                JSONObject().put("ma_nr", maNr())
+            }
+            nachJs("if(window.parkguardSchichtpaket){window.parkguardSchichtpaket(${JSONObject.quote(antwort)});}")
+        }
+    }
+
+    /** Schichtende geht IMMER, auch auf dem Platz und mit offenen Faellen. */
+    @JavascriptInterface
+    fun schichtBeenden(): String = sicher {
+        db.metaSchreiben("schicht_aktiv", "0")
+        Hintergrund.jetztUebertragen(ctx)
+        JSONObject().put("wartend", ws.anzahlWartend())
+    }
+
+    @JavascriptInterface
+    fun schichtpaket(): String = sicher {
+        JSONObject().put("paket", paket.lesen()?.let { JSONObject(it) } ?: JSONObject.NULL)
+    }
+
+    // ---------------- Faelle ----------------
+
+    @JavascriptInterface
+    fun fallAnlegen(datenJson: String): String = sicher {
+        check(erfassungErlaubt()) { "Seit über 24 Stunden kein Abgleich – bitte einmal ins WLAN" }
+        JSONObject().put("id", ws.fallAnlegen(JSONObject(datenJson)))
+    }
+
+    @JavascriptInterface
+    fun fallAktualisieren(id: String, datenJson: String): String = sicher {
+        ws.fallAktualisieren(id, JSONObject(datenJson)); JSONObject()
+    }
+
+    @JavascriptInterface
+    fun fall(id: String): String = sicher {
+        JSONObject().put("fall", ws.fall(id) ?: JSONObject.NULL).put("fotos", org.json.JSONArray(ws.fotos(id).map {
+            JSONObject(it.toString()).apply { remove("datei"); remove("datei_klein") }
+        }))
+    }
+
+    /** Vor dem Druck: vergibt das Aktenzeichen (mit Pruefziffer). Nachdruck liefert dasselbe Aktenzeichen. */
+    @JavascriptInterface
+    fun fallDrucken(id: String): String = sicher {
+        JSONObject().put("aktenzeichen", ws.fallDrucken(id, maNr()))
+    }
+
+    @JavascriptInterface
+    fun fallAbschliessen(id: String): String = sicher {
+        ws.fallAbschliessen(id, maNr())
+        Hintergrund.jetztUebertragen(ctx)
+        JSONObject().put("wartend", ws.anzahlWartend())
+    }
+
+    /** Korrektur vor Ort: grund = "kennzeichen" | "adresse", Begruendung Pflicht. Liefert die ID des neuen Falls. */
+    @JavascriptInterface
+    fun fallKorrigieren(id: String, grund: String, begruendung: String): String = sicher {
+        JSONObject().put("neuer_fall", ws.fallKorrigieren(id, grund, begruendung))
+    }
+
+    @JavascriptInterface
+    fun meineFaelle(): String = sicher { JSONObject().put("faelle", ws.offeneFaelle()) }
+
+    // ---------------- Fotos ----------------
+
+    /** Foto als Base64-JPEG. art: kennzeichen | gesamt | schild | ticket | leere_stelle */
+    @JavascriptInterface
+    fun fotoSpeichern(fallId: String, art: String, base64Jpeg: String, lat: Double, lon: Double): String = sicher {
+        val roh = Base64.decode(base64Jpeg.substringAfter(","), Base64.DEFAULT)
+        ws.fotoSpeichern(fallId, art, roh, lat.takeIf { !it.isNaN() }, lon.takeIf { !it.isNaN() })
+    }
+
+    // ---------------- Status ----------------
+
+    @JavascriptInterface
+    fun status(): String = sicher {
+        JSONObject()
+            .put("online", Netz.online(ctx))
+            .put("wlan", Netz.wlan(ctx))
+            .put("wartend", ws.anzahlWartend())
+            .put("letzter_abgleich", db.metaLesen("letzter_abgleich")?.toLongOrNull() ?: JSONObject.NULL)
+            .put("letzte_uebertragung", db.metaLesen("letzte_uebertragung")?.toLongOrNull() ?: JSONObject.NULL)
+            .put("erfassung_erlaubt", erfassungErlaubt())
+            .put("schicht_aktiv", db.metaLesen("schicht_aktiv") == "1")
+    }
+
+    @JavascriptInterface
+    fun jetztUebertragen(): String = sicher { Hintergrund.jetztUebertragen(ctx); JSONObject() }
+
+    /** Pruefziffer-Kontrolle fuer Eingaben auf dem Geraet. */
+    @JavascriptInterface
+    fun aktenzeichenGueltig(az: String): Boolean = Aktenzeichen.istGueltig(az)
+}
