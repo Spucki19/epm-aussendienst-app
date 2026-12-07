@@ -62,6 +62,8 @@ jobs:
           VERSION="$NAME Build $GITHUB_RUN_NUMBER (${GITHUB_SHA::7})"
           echo "--- Test GET /mobil/app:"; curl -sS -o /tmp/get.txt -w "HTTP %{http_code}\n" "$PORTAL_URL/mobil/app" || true; head -c 300 /tmp/get.txt; echo
           echo "--- Test POST ohne Datei:"; curl -sS -o /tmp/post.txt -w "HTTP %{http_code}\n" -X POST "$PORTAL_URL/mobil/app" || true; head -c 300 /tmp/post.txt; echo
+          echo "--- Test POST mit kleiner Datei:"; head -c 1000 /dev/urandom > /tmp/klein.bin; curl -sS -o /tmp/pk.txt -w "HTTP %{http_code}\n" -F "apk=@/tmp/klein.bin" "$PORTAL_URL/mobil/app" || true; head -c 600 /tmp/pk.txt; echo
+          echo "--- Test POST mit APK (Antwort):"; curl -sS -D /tmp/h.txt -o /tmp/pa.txt -w "HTTP %{http_code}\n" -H "Authorization: Bearer $TOKEN" -F "apk=@app/build/outputs/apk/debug/app-debug.apk" -F "version=test" "$PORTAL_URL/mobil/app" || true; cat /tmp/h.txt; head -c 1500 /tmp/pa.txt; echo
           curl -fsS --retry 3 --retry-delay 5 \
             -H "Authorization: Bearer $TOKEN" \
             -F "apk=@app/build/outputs/apk/debug/app-debug.apk" \
