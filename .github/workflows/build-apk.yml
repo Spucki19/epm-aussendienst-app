@@ -60,8 +60,14 @@ jobs:
           if [ "$FESTER_SCHLUESSEL" != "1" ]; then echo "::error::Ohne festen Signaturschluessel wird nicht ins Portal hochgeladen."; exit 1; fi
           NAME=$(grep -o 'versionName = "[^"]*"' app/build.gradle.kts | head -1 | cut -d'"' -f2)
           VERSION="$NAME Build $GITHUB_RUN_NUMBER (${GITHUB_SHA::7})"
+          head -c 1000 /dev/urandom > /tmp/klein.bin
           echo "--- Test GET /mobil/app:"; curl -sS -o /tmp/get.txt -w "HTTP %{http_code}\n" "$PORTAL_URL/mobil/app" || true; head -c 300 /tmp/get.txt; echo
           echo "--- Test POST ohne Datei:"; curl -sS -o /tmp/post.txt -w "HTTP %{http_code}\n" -X POST "$PORTAL_URL/mobil/app" || true; head -c 300 /tmp/post.txt; echo
+          for P in /tablet/test /tablet/upload /mobil/erfassen /mobil/app /api/v1/axis /api/v1/app/upload /mobil/app/upload /api/v1/whitelist; do
+            C=$(curl -sS -o /tmp/p.txt -w "%{http_code}" -F "apk=@/tmp/klein.bin" "$PORTAL_URL$P" || true)
+            if grep -q "Datei oder Verzeichnis" /tmp/p.txt; then W="IIS"; else W="Portal"; fi
+            echo "PROBE $P -> $C ($W)"
+          done
           echo "--- Test POST mit kleiner Datei:"; head -c 1000 /dev/urandom > /tmp/klein.bin; curl -sS -o /tmp/pk.txt -w "HTTP %{http_code}\n" -F "apk=@/tmp/klein.bin" "$PORTAL_URL/mobil/app" || true; head -c 600 /tmp/pk.txt; echo
           echo "--- Test POST mit APK (Antwort):"; curl -sS -D /tmp/h.txt -o /tmp/pa.txt -w "HTTP %{http_code}\n" -H "Authorization: Bearer $TOKEN" -F "apk=@app/build/outputs/apk/debug/app-debug.apk" -F "version=test" "$PORTAL_URL/mobil/app" || true; cat /tmp/h.txt; head -c 1500 /tmp/pa.txt; echo
           curl -fsS --retry 3 --retry-delay 5 \
