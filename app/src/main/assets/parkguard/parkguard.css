@@ -1,0 +1,182 @@
+/* Parkguard · lokale Erfassungsseiten
+   Gleiches Design-System wie Parkflow (Dark Standard + Hell-Umschalter), fuers Handy zugeschnitten. */
+:root {
+  --bg:#0b1211; --karte:#121c1a; --karte-2:#0e1716; --text:#e9f2ef; --leise:#8aa39b;
+  --linie:#223029; --linie-2:#1a2420; --hover:#17221f; --kopf:#0e1917;
+  --akzent:#2fe3a3; --akzent-ink:#06241a; --akzent-linie:#1d6a51;
+  --eingabe-bg:#0e1716; --eingabe-linie:#2a3a35; --fokus:#2fe3a3;
+  --knopf-bg:#17302b; --knopf-linie:#26423b; --knopf-text:#e9f2ef;
+  --gruen:#5fe3b4; --gruen-hell:#0f291f; --rot:#ff9d72; --rot-hell:#2e1a12;
+  --gelb:#f1cf6b; --gelb-hell:#2a2410; --blau:#7fb0ff; --blau-hell:#15233c;
+  --orange:#f5a65a; --orange-hell:#2e2012;
+  --haupt:#1f7a4d; --haupt-ink:#ffffff; --gefahr:#b23b2e;
+}
+html[data-theme="light"] {
+  --bg:#f4f5f2; --karte:#ffffff; --karte-2:#ffffff; --text:#1d2420; --leise:#66706a;
+  --linie:#dfe3dc; --linie-2:#eef0ec; --hover:#fafbf9; --kopf:#17201b;
+  --akzent:#2f6b3a; --akzent-ink:#ffffff; --akzent-linie:#7fbf86;
+  --eingabe-bg:#ffffff; --eingabe-linie:#c9cfc6; --fokus:#6ea476;
+  --knopf-bg:#ffffff; --knopf-linie:#b9c1b6; --knopf-text:#1d2420;
+  --gruen:#2f6b3a; --gruen-hell:#e3efe4; --rot:#a3332a; --rot-hell:#f8e4e1;
+  --gelb:#8a6200; --gelb-hell:#fbf0d4; --blau:#24527a; --blau-hell:#e1ecf6;
+  --orange:#c2610e; --orange-hell:#fbe3cc;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; background: var(--bg); color: var(--text);
+  font: 15px/1.45 "Inter", "Segoe UI", system-ui, -apple-system, sans-serif; }
+a { color: var(--blau); text-decoration: none; }
+h1 { font-size: 21px; margin: 4px 0 10px; }
+h2 { font-size: 16px; margin: 0 0 8px; }
+.leise { color: var(--leise); } .klein { font-size: 12px; } .zahlen { font-variant-numeric: tabular-nums; }
+[hidden] { display: none !important; }
+
+/* ---- Kopf + Navigation ---- */
+.kopf { position: sticky; top: 0; z-index: 20; background: var(--kopf); color: #fff; }
+.kopf-zeile { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px 6px; gap: 10px; }
+.marke { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 18px; }
+.marke .guard { color: var(--akzent); }
+.kopf-rechts { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #9fbdb3; }
+.kopf-rechts button { background: none; border: 1px solid #26423b; color: #cfe3dc; border-radius: 8px; padding: 5px 9px; font-size: 13px; }
+.tabs { display: flex; gap: 4px; padding: 0 8px 8px; }
+.tabs a { flex: 1; text-align: center; color: #b7d0c7; padding: 9px 4px; border-radius: 9px; font-weight: 600; font-size: 14px; }
+.tabs a.aktiv { background: #17302b; color: #fff; box-shadow: inset 0 -2px 0 var(--akzent); }
+.tabs .zahl { display: inline-block; min-width: 20px; padding: 0 6px; margin-left: 4px; border-radius: 10px; background: #22463b; color: #fff; font-size: 12px; }
+
+/* ---- Statusleiste ---- */
+.statusleiste { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 7px 14px; font-size: 13px; font-weight: 600;
+  background: var(--karte-2); border-bottom: 1px solid var(--linie); }
+.statusleiste .punkt { width: 9px; height: 9px; border-radius: 50%; display: inline-block; margin-right: 5px; background: var(--leise); }
+.statusleiste .on .punkt { background: var(--akzent); } .statusleiste .off .punkt { background: var(--rot); }
+.statusleiste .sep { color: var(--leise); }
+.statusleiste .warten { color: var(--orange); }
+.statusleiste button { margin-left: auto; border: 1px solid var(--knopf-linie); background: var(--knopf-bg); color: var(--knopf-text);
+  border-radius: 8px; padding: 5px 10px; font-weight: 700; font-size: 13px; }
+.sperre { margin: 10px 14px 0; padding: 10px 12px; border-radius: 10px; background: var(--rot-hell); color: var(--rot); font-weight: 700; }
+
+main { padding: 12px 14px 90px; max-width: 640px; margin: 0 auto; }
+
+/* ---- Schicht ---- */
+.schicht-box { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 2px 0 14px;
+  padding: 10px 12px; border-radius: 12px; border: 1px solid var(--linie); background: var(--karte); }
+.schicht-box.an { background: rgba(47,227,163,.12); border-color: var(--akzent); }
+.schicht-box .txt { font-weight: 600; }
+.schicht-box .txt small { display: block; font-weight: 400; color: var(--leise); font-size: 12px; }
+.schicht-box button { border: 0; border-radius: 10px; padding: 10px 14px; font-weight: 700; color: #fff; font-size: 15px; white-space: nowrap; }
+.schicht-box button.start { background: var(--haupt); } .schicht-box button.ende { background: var(--gefahr); }
+.schicht-box button:disabled { opacity: .6; }
+
+/* ---- Formular ---- */
+.form-mob label, .feldname { display: block; font-size: 13px; color: var(--leise); font-weight: 600; margin: 14px 0 4px; }
+input, select, textarea { font: inherit; width: 100%; padding: 12px; font-size: 16px; border: 1px solid var(--eingabe-linie);
+  border-radius: 8px; background: var(--eingabe-bg); color: var(--text); }
+input:focus, select:focus, textarea:focus { outline: 2px solid var(--fokus); border-color: var(--fokus); }
+textarea { min-height: 60px; }
+.zeile { display: flex; gap: 10px; } .zeile > div { flex: 1; min-width: 0; }
+.kz-eingabe { display: flex; gap: 6px; align-items: center; }
+.kz-eingabe input, .kz-eingabe select { text-transform: uppercase; text-align: center; padding: 12px 4px; }
+.kz-eingabe .strich { font-weight: 700; color: var(--leise); }
+.hinweis { font-size: 12px; color: var(--leise); margin-top: 4px; }
+.auswahl { display: none; border: 1px solid var(--eingabe-linie); border-radius: 8px; margin-top: 4px; max-height: 260px;
+  overflow-y: auto; background: var(--karte); }
+.auswahl div { padding: 11px 12px; border-bottom: 1px solid var(--linie-2); line-height: 1.3; }
+.auswahl div.leer { color: var(--rot); }
+.auswahl small { display: block; color: var(--leise); font-size: 12px; }
+.gewaehlt { margin-top: 6px; padding: 9px 12px; border-radius: 8px; background: var(--gruen-hell); color: var(--gruen); font-weight: 600; }
+
+.warnung { margin-top: 6px; padding: 10px 12px; border-radius: 8px; font-weight: 600; }
+.w-gelb { background: var(--gelb-hell); color: var(--gelb); }
+.w-rot { background: var(--rot-hell); color: var(--rot); }
+.w-blau { background: var(--blau-hell); color: var(--blau); }
+.w-gruen { background: var(--gruen-hell); color: var(--gruen); }
+
+/* ---- Fotos ---- */
+.foto-slots { display: grid; gap: 10px; }
+.foto-slot { border: 1px solid var(--linie); border-radius: 10px; padding: 10px; background: var(--karte); }
+.foto-slot.fehlt { border-color: var(--orange); }
+.foto-slot.ok { border-color: var(--akzent-linie); }
+.foto-slot-kopf { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.foto-slot-kopf b { font-size: 15px; }
+.foto-slot-kopf .pflicht { font-size: 11px; font-weight: 700; color: var(--orange); text-transform: uppercase; letter-spacing: .4px; }
+.foto-slot-kopf .pflicht.ok { color: var(--gruen); }
+.foto-slot button.kamera { border: 0; border-radius: 9px; padding: 10px 14px; font-weight: 700; font-size: 15px; background: #334; color: #fff; }
+.vorschau { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.vorschau:empty { display: none; }
+.vorschau .bild { position: relative; }
+.vorschau img { width: 78px; height: 78px; object-fit: cover; border-radius: 8px; border: 1px solid var(--linie); display: block; }
+.vorschau .x { position: absolute; top: -7px; right: -7px; width: 24px; height: 24px; border-radius: 50%; border: 0;
+  background: var(--gefahr); color: #fff; font-weight: 700; line-height: 1; padding: 0; }
+.vorschau .art { position: absolute; left: 0; bottom: 0; background: rgba(0,0,0,.6); color: #fff; font-size: 10px; padding: 1px 5px; border-radius: 0 6px 0 8px; }
+
+/* ---- Knoepfe ---- */
+.knopf { display: block; width: 100%; margin-top: 10px; padding: 15px; font-size: 16px; font-weight: 700; border-radius: 10px;
+  border: 1px solid var(--knopf-linie); background: var(--knopf-bg); color: var(--knopf-text); text-align: center; }
+.knopf:disabled { opacity: .45; }
+.knopf.haupt { background: var(--haupt); border-color: var(--haupt); color: var(--haupt-ink); font-size: 17px; }
+.knopf.grau { background: #334; border-color: #334; color: #fff; }
+.knopf.rot { background: transparent; border-color: var(--rot); color: var(--rot); }
+.knopf.orange { background: transparent; border-color: var(--orange); color: var(--orange); }
+.knopfreihe { display: flex; gap: 8px; } .knopfreihe .knopf { flex: 1; }
+
+/* ---- Fallkarten (Meine Faelle) ---- */
+.fallkarte { border: 1px solid var(--linie-2); border-left: 5px solid var(--leise); border-radius: 12px; margin-bottom: 12px;
+  background: var(--karte); overflow: hidden; }
+.fallkarte.st-in_arbeit { border-left-color: var(--orange); }
+.fallkarte.st-gedruckt { border-left-color: var(--rot); }
+.fallkarte.st-abgeschlossen { border-left-color: var(--blau); }
+.fallkarte.st-uebertragen { border-left-color: var(--gruen); }
+.fallkarte.st-storniert_vor_ort { border-left-color: var(--leise); opacity: .8; }
+.fk-body { display: block; color: inherit; padding: 12px 14px 10px; }
+.fk-kopf { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.fk-kz { font-size: 22px; font-weight: 800; letter-spacing: .5px; white-space: nowrap; }
+.fk-chips { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+.fk-datum { font-size: 13px; color: var(--leise); margin: 2px 0 10px; }
+.fk-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px 14px; }
+.fk-feld { display: flex; flex-direction: column; min-width: 0; }
+.fk-feld > span { font-size: 11px; text-transform: uppercase; letter-spacing: .4px; color: var(--leise); }
+.fk-feld > b { font-size: 15px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
+.fk-breit { grid-column: 1 / -1; }
+.chip { display: inline-block; padding: 2px 8px; border-radius: 9px; font-size: 11px; font-weight: 700; white-space: nowrap;
+  background: var(--linie-2); color: var(--leise); }
+.chip.orange { background: var(--orange-hell); color: var(--orange); } .chip.rot { background: var(--rot-hell); color: var(--rot); }
+.chip.blau { background: var(--blau-hell); color: var(--blau); } .chip.gruen { background: var(--gruen-hell); color: var(--gruen); }
+.chip.gelb { background: var(--gelb-hell); color: var(--gelb); }
+
+/* ---- Verlauf ---- */
+.tag-kopf { margin: 16px 0 6px; font-size: 12px; font-weight: 700; color: var(--leise); text-transform: uppercase; letter-spacing: .5px; }
+.vl-zeile { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border: 1px solid var(--linie-2);
+  border-radius: 10px; margin-bottom: 6px; background: var(--karte); color: inherit; }
+.vl-zeile b { font-size: 16px; white-space: nowrap; }
+.vl-zeile > div:last-child { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
+.vl-zeile .mitte { flex: 1; min-width: 0; }
+.vl-zeile .mitte div { font-size: 12px; color: var(--leise); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---- Fallansicht ---- */
+.kz-schild { font-family: "DIN 1451", "Arial Narrow", Arial, sans-serif; font-weight: 700; letter-spacing: .5px; background: #fff; color: #161b19;
+  border: 2px solid #161b19; border-radius: 4px; padding: 2px 12px; font-size: 26px; display: inline-block; }
+.fz { display: grid; grid-template-columns: 118px 1fr; gap: 7px 12px; margin: 12px 0; }
+.fz > b { font-weight: 600; color: var(--leise); font-size: 13px; }
+.abschnitt { border-top: 1px solid var(--linie); margin-top: 18px; padding-top: 14px; }
+.schritt { padding: 12px; border-radius: 10px; background: var(--karte); border: 1px solid var(--linie); margin-top: 12px; }
+.schritt h2 { display: flex; justify-content: space-between; align-items: center; }
+
+/* ---- Dialog ---- */
+.dialog-hg { position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 50; display: flex; align-items: flex-end; justify-content: center; }
+.dialog { background: var(--karte); width: 100%; max-width: 640px; border-radius: 16px 16px 0 0; padding: 16px 16px 22px; max-height: 92vh; overflow-y: auto; }
+.dialog h2 { font-size: 18px; }
+.wahl { display: flex; align-items: center; gap: 10px; padding: 12px; border: 1px solid var(--linie); border-radius: 10px; margin-top: 8px; }
+.wahl input { width: auto; }
+
+/* ---- Kamera ---- */
+.kamera-hg { position: fixed; inset: 0; background: #000; z-index: 60; display: flex; flex-direction: column; }
+.kamera-hg .titel { color: #fff; padding: 12px 14px; font-weight: 700; display: flex; justify-content: space-between; }
+.kamera-hg video { flex: 1; width: 100%; object-fit: contain; background: #000; min-height: 0; }
+.kamera-hg .leiste { display: flex; gap: 10px; padding: 12px; }
+.kamera-hg .ausloeser { flex: 2; padding: 18px; font-size: 18px; font-weight: 800; background: var(--haupt); color: #fff; border: 0; border-radius: 12px; }
+.kamera-hg .fertig { flex: 1; padding: 18px; font-size: 16px; background: #334; color: #fff; border: 0; border-radius: 12px; }
+.kamera-hg .blitz { position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none; transition: opacity .15s; }
+
+.meldung { position: fixed; left: 12px; right: 12px; bottom: 16px; z-index: 70; padding: 13px 14px; border-radius: 12px; font-weight: 700;
+  background: #223; color: #fff; box-shadow: 0 6px 24px rgba(0,0,0,.4); pointer-events: none; }
+.meldung.ok { background: #14523a; } .meldung.fehler { background: #7a2418; }
+
+.fuss { text-align: center; font-size: 11px; color: var(--leise); margin-top: 30px; opacity: .7; }

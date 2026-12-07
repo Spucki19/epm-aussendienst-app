@@ -1,0 +1,46 @@
+<!doctype html>
+<!--
+  Parkguard · Erfassung (lokal in der App, arbeitet offline gegen window.Parkguard.*)
+  © 2026 Thomas Wagner & Manja Rieck. Alle Rechte vorbehalten. Lizenzpflichtige Software.
+-->
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0e1917">
+<title>Parkguard</title>
+<script>try{if(localStorage.getItem('portal-theme')==='light')document.documentElement.setAttribute('data-theme','light');}catch(e){}</script>
+<link rel="stylesheet" href="parkguard.css">
+</head>
+<body>
+<header class="kopf">
+  <div class="kopf-zeile">
+    <div class="marke">
+      <svg viewBox="0 0 24 24" width="27" height="27" aria-hidden="true"><rect width="24" height="24" rx="6.5" fill="#e7f0ee"/><g transform="translate(3.6,3.6) scale(0.7)" fill="none" stroke-linejoin="round"><path d="M12 3l7 3v5.2c0 4.3-2.9 6.8-7 8.8-4.1-2-7-4.5-7-8.8V6z" stroke="#12524f" stroke-width="2.3"/><path d="M8.6 12.2l2.3 2.3 4.5-4.6" stroke="#1ea97c" stroke-width="2.6" stroke-linecap="round"/></g></svg>
+      <span>Park<span class="guard">guard</span></span>
+    </div>
+    <div class="kopf-rechts">
+      <span id="ma-anzeige"></span>
+      <button type="button" onclick="PG.themeWechsel()" aria-label="Hell/Dunkel">◐</button>
+      <a href="#einrichtung" style="color:#cfe3dc;font-size:18px" aria-label="Einstellungen">⚙</a>
+    </div>
+  </div>
+  <nav class="tabs">
+    <a href="#erfassen" data-tab="erfassen">+ Erfassen</a>
+    <a href="#faelle" data-tab="faelle">Meine Fälle<span class="zahl" id="zahl-offen" hidden></span></a>
+    <a href="#verlauf" data-tab="verlauf">Verlauf</a>
+  </nav>
+  <div class="statusleiste" id="statusleiste">
+    <span id="st-netz" class="off"><span class="punkt"></span>…</span>
+    <span class="sep">·</span><span id="st-wartend">–</span>
+    <span class="sep">·</span><span id="st-abgleich">–</span>
+    <button type="button" id="st-btn" onclick="PG.jetztUebertragen()">Übertragen</button>
+  </div>
+</header>
+<div id="sperre" class="sperre" hidden></div>
+<main id="inhalt"></main>
+<div id="meldung" class="meldung" hidden></div>
+<input type="file" id="datei-foto" accept="image/*" capture="environment" hidden>
+<script src="parkguard.js"></script>
+</body>
+</html>

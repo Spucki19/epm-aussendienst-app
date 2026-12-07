@@ -116,9 +116,13 @@ class Warteschlange(private val ctx: Context) {
         val weggefahren = daten.optBoolean("weggefahren", false)
         val arten = fotoArten(id)
         when (f.getString("status")) {
-            Status.GEDRUCKT -> check(weggefahren || "ticket" in arten) { "Foto des Tickets am Fahrzeug fehlt" }
+            Status.GEDRUCKT -> {
+                check(weggefahren || "ticket" in arten) { "Foto des Tickets am Fahrzeug fehlt" }
+                if (weggefahren) check("leere_stelle" in arten) { "Foto der leeren Stelle fehlt" }
+            }
             Status.IN_ARBEIT -> {
                 check(weggefahren) { "Fall muss erst gedruckt werden" }
+                check("kennzeichen" in arten && "gesamt" in arten) { "Kennzeichen- und Gesamtfoto fehlen" }
                 check("leere_stelle" in arten) { "Foto der leeren Stelle fehlt" }
                 // Auch ohne Druck braucht der Fall ein Aktenzeichen (Postbearbeitung).
                 fallDrucken(id, maNr)
@@ -162,6 +166,91 @@ class Warteschlange(private val ctx: Context) {
         } finally {
             db2.endTransaction()
         }
+    }
+
+    /** Gruende fuer "Fahrer weggefahren" (wie im Konzept festgelegt). */
+    val weggefahrenGruende = setOf("waehrend_erfassung", "waehrend_druck", "ticket_nicht_angenommen")
+
+    /**
+     * "Fahrer weggefahren": geht vor dem Druck (in_arbeit) und nach dem Druck (gedruckt).
+     * Voraussetzung: Kennzeichen- und Gesamtfoto liegen vor. Das Zeitfenster (5 Minuten seit dem
+     * letzten Fahrzeugfoto) sperrt nicht, sondern wird am Fall vermerkt; Parkhub gibt dann einen Hinweis.
+     * Das Foto der leeren Stelle wird danach aufgenommen und vor dem Abschluss geprueft.
+     */
+    fun fallWeggefahren(id: String, grund: String): JSONObject {
+        require(grund in weggefahrenGruende) { "Bitte einen Grund waehlen" }
+        val f = fall(id) ?: throw IllegalArgumentException("Fall unbekannt: $id")
+        check(f.getString("status") in setOf(Status.IN_ARBEIT, Status.GEDRUCKT)) { "Fall ist bereits abgeschlossen" }
+        val fotos = fotos(id)
+        val fahrzeug = fotos.filter { it.getString("art") == "kennzeichen" || it.getString("art") == "gesamt" }
+        check(fahrzeug.any { it.getString("art") == "kennzeichen" } && fahrzeug.any { it.getString("art") == "gesamt" }) {
+            "Erst Kennzeichen- und Gesamtfoto aufnehmen"
+        }
+        val letztesFoto = fahrzeug.maxOf { it.getLong("aufgenommen") }
+        val t = jetzt()
+        val minuten = (t - letztesFoto) / 60000.0
+        val daten = f.getJSONObject("daten")
+            .put("weggefahren", true)
+            .put("weggefahren_grund", grund)
+            .put("weggefahren_zeit", t)
+            .put("weggefahren_minuten", Math.round(minuten * 10) / 10.0)
+            .put("weggefahren_im_zeitfenster", minuten <= 5.0)
+        setze(id, ContentValues().apply { put("daten", daten.toString()) })
+        return JSONObject().put("im_zeitfenster", minuten <= 5.0).put("minuten", Math.round(minuten * 10) / 10.0)
+    }
+
+    /**
+     * Noch nicht gedruckten Fall verwerfen (es gibt noch kein Aktenzeichen, also auch kein Ticket).
+     * Nicht erlaubt fuer die Neuerfassung aus einer Korrektur vor Ort, sonst haengt der Storno in der Luft.
+     */
+    fun fallVerwerfen(id: String) {
+        val f = fall(id) ?: throw IllegalArgumentException("Fall unbekannt: $id")
+        check(f.getString("status") == Status.IN_ARBEIT && f.isNull("aktenzeichen")) {
+            "Gedruckte Faelle koennen nicht verworfen werden – bitte \"Korrigieren\" nutzen"
+        }
+        check(f.isNull("korrektur_von")) { "Die Neuerfassung zu einer Korrektur muss abgeschlossen werden" }
+        for (foto in fotos(id)) {
+            File(foto.getString("datei")).delete()
+            File(foto.getString("datei_klein")).delete()
+        }
+        db.writableDatabase.delete("fotos", "fall_id = ?", arrayOf(id))
+        db.writableDatabase.delete("faelle", "id = ?", arrayOf(id))
+    }
+
+    /** Pfad der kleinen Fassung eines Fotos (fuer die Vorschau in der Oberflaeche). */
+    fun fotoKleinDatei(fallId: String, fotoId: String): File? =
+        fotos(fallId).firstOrNull { it.getString("id") == fotoId }?.let { File(it.getString("datei_klein")) }?.takeIf { it.exists() }
+
+    /**
+     * Verlauf fuer die Ansicht: alle Faelle auf dem Geraet plus die Kurzinfo der bereits
+     * uebertragenen und geloeschten (60 Tage). Neueste zuerst.
+     */
+    fun verlauf(): JSONArray {
+        val liste = mutableListOf<JSONObject>()
+        db.readableDatabase.rawQuery("SELECT id FROM faelle", null).use { c ->
+            while (c.moveToNext()) fall(c.getString(0))?.let { liste.add(it) }
+        }
+        val bekannt = liste.map { it.getString("id") }.toSet()
+        db.readableDatabase.rawQuery("SELECT * FROM verlauf", null).use { c ->
+            while (c.moveToNext()) {
+                val id = c.getString(c.getColumnIndexOrThrow("id"))
+                if (id in bekannt) continue
+                liste.add(JSONObject().apply {
+                    put("id", id)
+                    for (n in listOf("aktenzeichen", "kassenzeichen", "korrektur_von", "ersetzt_durch")) {
+                        val i = c.getColumnIndexOrThrow(n); put(n, if (c.isNull(i)) JSONObject.NULL else c.getString(i))
+                    }
+                    put("status", Status.UEBERTRAGEN)
+                    put("ursprung_status", c.getString(c.getColumnIndexOrThrow("status")))
+                    put("daten", JSONObject(c.getString(c.getColumnIndexOrThrow("daten"))))
+                    put("erstellt", c.getLong(c.getColumnIndexOrThrow("erstellt")))
+                    val u = c.getColumnIndexOrThrow("uebertragen_am"); put("uebertragen_am", if (c.isNull(u)) JSONObject.NULL else c.getLong(u))
+                    put("geloescht", true)
+                })
+            }
+        }
+        liste.sortByDescending { it.getLong("erstellt") }
+        return JSONArray(liste)
     }
 
     /** Faelle, die noch auf dem Geraet sind (fuer "Meine Faelle"), neueste zuerst. */
@@ -215,7 +304,27 @@ class Warteschlange(private val ctx: Context) {
                 "(SELECT 1 FROM fotos p WHERE p.fall_id = f.id AND p.original_ok = 0)",
             arrayOf(Status.UEBERTRAGEN)
         ).use { c -> while (c.moveToNext()) fertig.add(c.getString(0)) }
+        val grenze = jetzt() - 60L * 24 * 60 * 60 * 1000
+        db.writableDatabase.delete("verlauf", "erstellt < ?", arrayOf(grenze.toString()))
         for (id in fertig) {
+            fall(id)?.let { f ->
+                // Nur was die Ansicht braucht, keine Fotos.
+                val d = f.getJSONObject("daten")
+                val kurz = JSONObject()
+                for (k in listOf("kba", "objekt_name", "kennzeichen", "kennzeichen_anzeige", "land", "tatbestand",
+                                 "tatbestand_text", "betrag", "tatzeit", "tatort", "weggefahren", "storno_vor_ort")) {
+                    if (d.has(k)) kurz.put(k, d.get(k))
+                }
+                db.writableDatabase.insertWithOnConflict("verlauf", null, ContentValues().apply {
+                    put("id", id); put("aktenzeichen", f.optString("aktenzeichen").takeIf { it.isNotEmpty() && it != "null" })
+                    put("kassenzeichen", f.optString("kassenzeichen").takeIf { it.isNotEmpty() && it != "null" })
+                    put("status", if (d.has("storno_vor_ort")) Status.STORNIERT_VOR_ORT else Status.ABGESCHLOSSEN)
+                    put("daten", kurz.toString()); put("erstellt", f.getLong("erstellt"))
+                    if (!f.isNull("uebertragen_am")) put("uebertragen_am", f.getLong("uebertragen_am"))
+                    f.optString("korrektur_von").takeIf { it.isNotEmpty() && it != "null" }?.let { put("korrektur_von", it) }
+                    f.optString("ersetzt_durch").takeIf { it.isNotEmpty() && it != "null" }?.let { put("ersetzt_durch", it) }
+                }, android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE)
+            }
             for (foto in fotos(id)) {
                 File(foto.getString("datei")).delete()
                 File(foto.getString("datei_klein")).delete()

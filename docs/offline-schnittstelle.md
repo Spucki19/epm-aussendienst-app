@@ -140,3 +140,49 @@ lokale Thermo-Vorlage (`app/src/main/assets/ticket/thermo.html`, gleiches Layout
 Portal-Vorlage) und druckt sie per Bluetooth. Als Zahlnummer steht das **Kassenzeichen**
 (13 Stellen, mit Prüfziffer) auf dem Ticket und im GiroCode-Verwendungszweck.
 Zeuge = Einheit/MA-Kürzel (Stellen 4–7 des Aktenzeichens).
+
+## 6. Lokale Erfassungsseiten (Stand 07.12.2026)
+
+Die Erfassung liegt jetzt **in der App** unter `app/src/main/assets/parkguard/`
+(`index.html`, `parkguard.css`, `parkguard.js`) und wird über
+`https://appassets.androidplatform.net/seiten/index.html` geladen (sicherer Ursprung, damit Kamera
+und GPS im WebView funktionieren). `SeitenHandler.kt` liefert zuerst `filesDir/seiten/<pfad>`
+(später nachgeladene Programm-Updates der Seiten), sonst die mitgelieferten Assets.
+Das Portal wird für die Erfassung nicht mehr geladen.
+
+Ansichten (Hash): `#erfassen`, `#erfassen/<id>` (Fall in Arbeit bearbeiten / Neuerfassung nach
+Korrektur), `#fall/<id>`, `#faelle` (nur offene, noch auf dem Gerät), `#verlauf` (alles, 60 Tage),
+`#einrichtung` (Geräte-Schlüssel, Parkhub-Adresse, Testdruck).
+
+Ablauf in der Oberfläche:
+
+1. Schichtbeginn lädt das Paket (Netz nötig). Ohne Netz läuft die Erfassung mit dem gespeicherten
+   Paket weiter, solange der letzte Abgleich unter 24 Stunden alt ist.
+2. Objekt aus dem Paket (bei GPS automatisch das Objekt, in dessen Bereich man steht; Hinweis,
+   wenn man außerhalb des Bereichs ist; ohne `gps` keine Prüfung). Tatort = Objektadresse, änderbar.
+3. Prüfungen offline: Whitelist (Objekt + Zeitraum), heute schon erfasst, Wiederholungstäter
+   (Historie 30 Tage + Fälle auf dem Gerät).
+4. Pflichtfotos `kennzeichen` und `gesamt`, optional `schild`. Danach „Fall speichern & Ticket
+   drucken" → `fallAnlegen` + `fotoSpeichern` + `ticketDrucken`.
+5. Fallansicht: Ticketfoto (`ticket`) ist Pflicht, erst dann `fallAbschliessen`.
+6. „Fahrer weggefahren" (erst nach Kennzeichen- und Gesamtfoto): Grund wählen →
+   `fallWeggefahren(id, grund)` → Foto `leere_stelle` → `fallAbschliessen`.
+   Das 5-Minuten-Fenster sperrt nicht, sondern wird am Fall vermerkt
+   (`daten.weggefahren_im_zeitfenster`, `daten.weggefahren_minuten`).
+7. Korrektur vor Ort: Grund + Begründung → `fallKorrigieren` → Neuerfassung öffnet sich vorbelegt.
+
+Neue Brücken-Methoden (zusätzlich zu Abschnitt 5):
+
+| Methode | Zweck |
+| --- | --- |
+| `verlauf()` | alle Fälle auf dem Gerät + Kurzinfo bereits übertragener (60 Tage) |
+| `fallVerwerfen(id)` | noch nicht gedruckten Fall löschen (nicht bei Neuerfassung aus Korrektur) |
+| `fallWeggefahren(id, grund)` | `waehrend_erfassung` \| `waehrend_druck` \| `ticket_nicht_angenommen` |
+| `fotoVorschau(fallId, fotoId)` | kleine Fassung als data-URL für die Anzeige |
+| `paketAktualisieren()` | Schichtpaket neu holen, ohne die Schicht neu zu starten |
+| `status()` | zusätzlich `schicht_start`, `ma_nr`, `eingerichtet`, `paket_da` |
+
+Zusätzliche Felder in `daten` (gehen mit dem Fall an Parkhub): `objekt_name`, `tatbestand_text`,
+`betrag`, `kennzeichen_art`, `land`, `fahrzeug`, `tatzeit` (lokal, `JJJJ-MM-TTTHH:MM`), `tatort`,
+`notiz`, `lat`/`lon`, `gps_genauigkeit_m`, `gps_abstand_m`, `gps_im_bereich`, `geraet`,
+`weggefahren_grund`, `weggefahren_zeit`.

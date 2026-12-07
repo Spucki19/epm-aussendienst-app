@@ -18,7 +18,10 @@ import android.net.http.SslError
 import android.os.Build
 import android.os.Bundle
 import android.view.View
+import android.webkit.GeolocationPermissions
 import android.webkit.JavascriptInterface
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.SslErrorHandler
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -31,6 +34,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.webkit.WebViewAssetLoader
 import de.epm.aussendienst.offline.Hintergrund
 import de.epm.aussendienst.offline.ParkguardBruecke
 import org.json.JSONObject
@@ -45,7 +49,11 @@ import javax.net.ssl.X509TrustManager
 import kotlin.concurrent.thread
 
 /**
- * Stufe 2: Parkflow-App. Zeigt das Portal im Vollbild und uebernimmt den Direktdruck.
+ * Parkguard-App. Die Erfassungsseiten liegen IN der App (assets/parkguard, ausgeliefert ueber
+ * https://appassets.androidplatform.net/seiten/...) und arbeiten komplett gegen window.Parkguard.*.
+ * Damit oeffnet sich die Erfassung immer, auch ohne Netz.
+ *
+ * Bisheriger Weg (bleibt fuer aeltere Portalseiten erhalten): Direktdruck ueber window.Parkflow.*.
  * Die Zettel-Seite des Portals ruft window.Parkflow.drucke(json) auf. Enthaelt das JSON ein
  * "vorlage_url", laedt die App diese 384-px-Druckseite unsichtbar, rendert sie als Bild und
  * druckt sie 1:1 als Rastergrafik (exakt die im Portal gestaltete Vorlage). Ohne vorlage_url
@@ -55,7 +63,10 @@ class MainActivity : AppCompatActivity() {
 
     // Oeffentliche Mobil-Adresse des Portals (Erfassung laeuft komplett hierueber).
     private val PORTAL_BASIS = "https://parkflow.parkarea-solutions.de:18443"
-    private val PORTAL_URL = "$PORTAL_BASIS/mobil/erfassen"
+    // Lokale Erfassungsseiten (in der App). Spaeter nachgeladene Seiten-Updates liegen in
+    // filesDir/seiten und haben Vorrang vor den mitgelieferten assets/parkguard.
+    private val SEITEN_HOST = "appassets.androidplatform.net"
+    private val START_URL = "https://$SEITEN_HOST/seiten/index.html"
     private val PORTAL_HOST = "parkflow.parkarea-solutions.de"
     private val LOGO_URL = "$PORTAL_BASIS/mobil/drucklogo.png"
 
@@ -63,6 +74,7 @@ class MainActivity : AppCompatActivity() {
     private val REQ = 1
 
     private lateinit var web: WebView
+    private lateinit var seitenLader: WebViewAssetLoader
     private var logoCache: Bitmap? = null
 
     // Native Kamera/Datei-Auswahl fuer Foto-Aufnahme (echte Kamera-App mit Einstellungen).
@@ -79,18 +91,34 @@ class MainActivity : AppCompatActivity() {
 
         web = WebView(this)
         setContentView(web)
+        seitenLader = WebViewAssetLoader.Builder()
+            .setDomain(SEITEN_HOST)
+            .addPathHandler("/seiten/", SeitenHandler(this))
+            .build()
 
         with(web.settings) {
             javaScriptEnabled = true
             domStorageEnabled = true
             cacheMode = WebSettings.LOAD_DEFAULT
             mediaPlaybackRequiresUserGesture = false
-            userAgentString = userAgentString + " Parkflow/1.1"
+            userAgentString = userAgentString + " Parkguard/1.2"
+            setGeolocationEnabled(true)
+            allowFileAccess = false
+            allowContentAccess = false
         }
         // Kamera-/Standort-Anfragen der Webseite durchreichen (Fotos der Erfassung)
         web.webChromeClient = object : WebChromeClient() {
             override fun onPermissionRequest(request: android.webkit.PermissionRequest) {
-                runOnUiThread { request.grant(request.resources) }
+                // Kamera nur fuer die eigenen Seiten freigeben.
+                runOnUiThread {
+                    if (request.origin.host == SEITEN_HOST || request.origin.host == PORTAL_HOST) request.grant(request.resources)
+                    else request.deny()
+                }
+            }
+            // GPS fuer Objektwahl und Fotos (funktioniert ohne Netz).
+            override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) {
+                val host = Uri.parse(origin).host
+                callback.invoke(origin, host == SEITEN_HOST || host == PORTAL_HOST, false)
             }
             // Oeffnet bei <input type="file" accept="image/*" capture> die native Kamera-App
             // mit allen Einstellungen (Zoom/Blitz/Fokus) statt der eingebauten Portal-Kamera.
@@ -113,13 +141,22 @@ class MainActivity : AppCompatActivity() {
                 // Internes Portal mit eigenem Zertifikat: nur fuer den bekannten Host zulassen.
                 if (error.url.contains(PORTAL_HOST)) handler.proceed() else handler.cancel()
             }
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+                seitenLader.shouldInterceptRequest(request.url)
+
+            // Fremde Adressen (z. B. App-Download-Seite) im normalen Browser oeffnen, nicht in der Erfassung.
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                val host = request.url.host ?: return false
+                if (host == SEITEN_HOST) return false
+                return try { startActivity(Intent(Intent.ACTION_VIEW, request.url)); true } catch (_: Exception) { false }
+            }
         }
         web.addJavascriptInterface(Bruecke(), "Parkflow")
         // Offline-Betrieb: lokaler Speicher, Warteschlange, Aktenzeichen (window.Parkguard.*)
         web.addJavascriptInterface(
             ParkguardBruecke(this,
                 nachJs = { js -> runOnUiThread { web.evaluateJavascript(js, null) } },
-                druckeHtml = { html -> drucktVorlage("", 0, html) }),
+                druckeHtml = { html -> drucktVorlage("", 30, html) }),   // 30 mm Vorschub wie Portal-Standard
             "Parkguard")
         Hintergrund.einrichten(this)
         netzBeobachten()
@@ -131,7 +168,7 @@ class MainActivity : AppCompatActivity() {
         })
 
         rechteAnfordern()
-        web.loadUrl(PORTAL_URL)
+        web.loadUrl(START_URL)
     }
 
     private fun rechteAnfordern() {
@@ -140,6 +177,10 @@ class MainActivity : AppCompatActivity() {
             ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT)
             != PackageManager.PERMISSION_GRANTED) {
             noetig.add(Manifest.permission.BLUETOOTH_CONNECT)
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
+            != PackageManager.PERMISSION_GRANTED) {
+            noetig.add(Manifest.permission.CAMERA)
         }
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
             != PackageManager.PERMISSION_GRANTED) {
@@ -172,7 +213,7 @@ class MainActivity : AppCompatActivity() {
         fun verfuegbar(): Boolean = true
 
         @JavascriptInterface
-        fun version(): String = "1.1"
+        fun version(): String = "1.2"
 
         @JavascriptInterface
         fun drucke(json: String) {

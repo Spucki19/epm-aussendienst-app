@@ -11,8 +11,8 @@ android {
         applicationId = "de.epm.aussendienst"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1-druckertest"
+        versionCode = 3
+        versionName = "1.2-offline"
     }
 
     buildTypes {
@@ -34,6 +34,8 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.0")
     // Hintergrund-Uebertragung und stuendliche Erinnerung (auch bei geschlossener App)
     implementation("androidx.work:work-runtime-ktx:2.9.1")
+    // Lokale Erfassungsseiten ueber https://appassets.androidplatform.net (sicherer Ursprung fuer Kamera/GPS)
+    implementation("androidx.webkit:webkit:1.11.0")
     // GiroCode (QR) fuer das Offline-Ticket
     implementation("com.google.zxing:core:3.5.3")
 }

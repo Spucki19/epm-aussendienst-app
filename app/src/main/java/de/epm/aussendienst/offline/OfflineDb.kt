@@ -13,12 +13,13 @@ import android.database.sqlite.SQLiteOpenHelper
  *  - paket  : das Schichtpaket vom Server (Objekte, Katalog, Whitelist, Historie) als JSON
  *  - faelle : jeder erfasste Fall mit Status (Warteschlange)
  *  - fotos  : Fotos je Fall, mit Pruefsumme und Uebertragungsstand (klein / Original)
+ *  - verlauf: schlanke Kurzinfo bereits uebertragener Faelle (fuer die Ansicht "Verlauf", 60 Tage)
  *
  * Jeder Arbeitsschritt wird sofort gespeichert. Stuerzt die App ab oder ist der Akku leer,
  * geht nichts verloren.
  */
 class OfflineDb private constructor(ctx: Context) :
-    SQLiteOpenHelper(ctx.applicationContext, "parkguard_offline.db", null, 1) {
+    SQLiteOpenHelper(ctx.applicationContext, "parkguard_offline.db", null, 2) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE meta (schluessel TEXT PRIMARY KEY, wert TEXT)")
@@ -60,10 +61,30 @@ class OfflineDb private constructor(ctx: Context) :
             """.trimIndent()
         )
         db.execSQL("CREATE INDEX fotos_fall ON fotos(fall_id)")
+        verlaufAnlegen(db)
+    }
+
+    private fun verlaufAnlegen(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS verlauf (
+                id TEXT PRIMARY KEY,
+                aktenzeichen TEXT,
+                kassenzeichen TEXT,
+                status TEXT NOT NULL,
+                daten TEXT NOT NULL,
+                erstellt INTEGER NOT NULL,
+                uebertragen_am INTEGER,
+                korrektur_von TEXT,
+                ersetzt_durch TEXT
+            )
+            """.trimIndent()
+        )
     }
 
     override fun onUpgrade(db: SQLiteDatabase, alt: Int, neu: Int) {
         // Spaetere Schema-Aenderungen hier schrittweise nachziehen (nie Daten verwerfen).
+        if (alt < 2) verlaufAnlegen(db)
     }
 
     // ---------- meta ----------

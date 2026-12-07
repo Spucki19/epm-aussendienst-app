@@ -65,8 +65,24 @@ class ParkguardBruecke(
             val antwort = sicher {
                 Uebertragung(ctx).lauf()                     // erst alles Offene loswerden
                 JSONObject(Uebertragung(ctx).schichtpaketHolen())
+                if (db.metaLesen("schicht_aktiv") != "1") db.metaSchreiben("schicht_start", System.currentTimeMillis().toString())
                 db.metaSchreiben("schicht_aktiv", "1")
                 JSONObject().put("ma_nr", maNr())
+            }
+            nachJs("if(window.parkguardSchichtpaket){window.parkguardSchichtpaket(${JSONObject.quote(antwort)});}")
+        }
+    }
+
+    /**
+     * Nur das Schichtpaket neu holen (z. B. frische Whitelist), ohne die Schicht neu zu starten.
+     * Ergebnis wie bei schichtBeginnen an window.parkguardSchichtpaket(json).
+     */
+    @JavascriptInterface
+    fun paketAktualisieren() {
+        thread {
+            val antwort = sicher {
+                JSONObject(Uebertragung(ctx).schichtpaketHolen())
+                JSONObject().put("ma_nr", maNr()).put("nur_paket", true)
             }
             nachJs("if(window.parkguardSchichtpaket){window.parkguardSchichtpaket(${JSONObject.quote(antwort)});}")
         }
@@ -76,6 +92,7 @@ class ParkguardBruecke(
     @JavascriptInterface
     fun schichtBeenden(): String = sicher {
         db.metaSchreiben("schicht_aktiv", "0")
+        db.metaSchreiben("schicht_ende", System.currentTimeMillis().toString())
         Hintergrund.jetztUebertragen(ctx)
         JSONObject().put("wartend", ws.anzahlWartend())
     }
@@ -141,6 +158,21 @@ class ParkguardBruecke(
     @JavascriptInterface
     fun meineFaelle(): String = sicher { JSONObject().put("faelle", ws.offeneFaelle()) }
 
+    /** Komplette Historie auf dem Geraet (inkl. bereits uebertragener Faelle, 60 Tage). */
+    @JavascriptInterface
+    fun verlauf(): String = sicher { JSONObject().put("faelle", ws.verlauf()) }
+
+    /** Noch nicht gedruckten Fall verwerfen (kein Aktenzeichen vergeben). */
+    @JavascriptInterface
+    fun fallVerwerfen(id: String): String = sicher { ws.fallVerwerfen(id); JSONObject() }
+
+    /**
+     * "Fahrer weggefahren" markieren. grund = waehrend_erfassung | waehrend_druck | ticket_nicht_angenommen.
+     * Danach Foto "leere_stelle" aufnehmen und fallAbschliessen(id) aufrufen.
+     */
+    @JavascriptInterface
+    fun fallWeggefahren(id: String, grund: String): String = sicher { ws.fallWeggefahren(id, grund) }
+
     // ---------------- Fotos ----------------
 
     /** Foto als Base64-JPEG. art: kennzeichen | gesamt | schild | ticket | leere_stelle */
@@ -148,6 +180,13 @@ class ParkguardBruecke(
     fun fotoSpeichern(fallId: String, art: String, base64Jpeg: String, lat: Double, lon: Double): String = sicher {
         val roh = Base64.decode(base64Jpeg.substringAfter(","), Base64.DEFAULT)
         ws.fotoSpeichern(fallId, art, roh, lat.takeIf { !it.isNaN() }, lon.takeIf { !it.isNaN() })
+    }
+
+    /** Vorschau (kleine Fassung) eines gespeicherten Fotos als data-URL. */
+    @JavascriptInterface
+    fun fotoVorschau(fallId: String, fotoId: String): String = sicher {
+        val datei = ws.fotoKleinDatei(fallId, fotoId) ?: throw IllegalArgumentException("Foto nicht gefunden")
+        JSONObject().put("url", "data:image/jpeg;base64," + Base64.encodeToString(datei.readBytes(), Base64.NO_WRAP))
     }
 
     // ---------------- Status ----------------
@@ -162,6 +201,10 @@ class ParkguardBruecke(
             .put("letzte_uebertragung", db.metaLesen("letzte_uebertragung")?.toLongOrNull() ?: JSONObject.NULL)
             .put("erfassung_erlaubt", erfassungErlaubt())
             .put("schicht_aktiv", db.metaLesen("schicht_aktiv") == "1")
+            .put("schicht_start", db.metaLesen("schicht_start")?.toLongOrNull() ?: JSONObject.NULL)
+            .put("ma_nr", db.metaLesen("ma_nr") ?: JSONObject.NULL)
+            .put("eingerichtet", eingerichtet())
+            .put("paket_da", paket.lesen() != null)
     }
 
     @JavascriptInterface
