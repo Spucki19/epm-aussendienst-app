@@ -182,6 +182,22 @@ class ParkguardBruecke(
         ws.fotoSpeichern(fallId, art, roh, lat.takeIf { !it.isNaN() }, lon.takeIf { !it.isNaN() })
     }
 
+    /**
+     * Live-Buchungspruefung ueber Parkhub (nur mit Netz). Ergebnis asynchron an
+     * window.parkguardBuchung(json): {"ok":true,"gueltig":..,"anbieter":..,"bis":..,"kennzeichen":..}
+     * oder {"ok":false,"fehler":..}. Offline prueft die Seite gegen paket.buchungen.
+     */
+    @JavascriptInterface
+    fun buchungPruefen(kennzeichen: String, kba: String, zeit: String) {
+        thread {
+            val antwort = sicher {
+                check(Netz.online(ctx)) { "offline" }
+                JSONObject(Uebertragung(ctx).buchungAbfragen(kennzeichen, kba, zeit)).put("kennzeichen", kennzeichen)
+            }
+            nachJs("if(window.parkguardBuchung){window.parkguardBuchung(${JSONObject.quote(antwort)});}")
+        }
+    }
+
     /** Vorschau (kleine Fassung) eines gespeicherten Fotos als data-URL. */
     @JavascriptInterface
     fun fotoVorschau(fallId: String, fotoId: String): String = sicher {

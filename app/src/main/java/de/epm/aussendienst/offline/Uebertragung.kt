@@ -34,6 +34,8 @@ object Portal {
     const val PFAD_FALL = "/api/v1/parkguard/fall"
     const val PFAD_FOTO = "/api/v1/parkguard/foto"
     const val PFAD_DRUCKLOGO = "/mobil/drucklogo.png"
+    // Live-Buchungspruefung (EasyPark, ParkArea, ...): Parkhub fragt die Anbieter ab, die App nur Parkhub
+    const val PFAD_BUCHUNG = "/api/v1/parkguard/buchung"
 
     /** Wie im Rest der App: dem eigenen Portal-Zertifikat vertrauen, aber NUR fuer den eigenen Host. */
     private val eigenerKontext: SSLContext by lazy {
@@ -218,6 +220,26 @@ class Uebertragung(private val ctx: Context) {
         SchichtpaketSpeicher(ctx).speichern(text)
         drucklogoHolen(token)
         return text
+    }
+
+    /**
+     * Live-Abfrage bei Parkhub: hat dieses Kennzeichen zur Tatzeit eine gueltige Buchung
+     * (EasyPark, ParkArea, ...)? Nur mit Netz, kurze Wartezeit, damit die Erfassung nicht haengt.
+     * Antwort von Parkhub z. B. {"gueltig":true,"anbieter":"parkarea","bis":"2026-12-08T06:00"}.
+     */
+    fun buchungAbfragen(kennzeichen: String, kba: String, zeit: String): String {
+        val token = db.metaLesen("geraete_token")
+        fun q(v: String) = java.net.URLEncoder.encode(v, "UTF-8")
+        val con = Portal.oeffne(Portal.parkhubBasis(db),
+            Portal.PFAD_BUCHUNG + "?kennzeichen=" + q(kennzeichen) + "&kba=" + q(kba) + "&zeit=" + q(zeit), token)
+        con.connectTimeout = 4_000
+        con.readTimeout = 6_000
+        con.requestMethod = "GET"
+        val code = con.responseCode
+        val text = (if (code in 200..299) con.inputStream else con.errorStream)?.bufferedReader()?.readText() ?: ""
+        con.disconnect()
+        if (code !in 200..299) throw IllegalStateException("HTTP $code")
+        return if (text.isBlank()) "{}" else text
     }
 
     /** Drucklogo einmal pro Schicht holen und fuer den Offline-Druck speichern (Fehler sind egal). */

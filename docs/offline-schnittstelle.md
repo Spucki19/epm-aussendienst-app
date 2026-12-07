@@ -186,3 +186,29 @@ Zusätzliche Felder in `daten` (gehen mit dem Fall an Parkhub): `objekt_name`, `
 `betrag`, `kennzeichen_art`, `land`, `fahrzeug`, `tatzeit` (lokal, `JJJJ-MM-TTTHH:MM`), `tatort`,
 `notiz`, `lat`/`lon`, `gps_genauigkeit_m`, `gps_abstand_m`, `gps_im_bereich`, `geraet`,
 `weggefahren_grund`, `weggefahren_zeit`.
+
+## 7. Buchungen (EasyPark, ParkArea, weitere Anbieter)
+
+Parkguard prüft vor dem Ticket, ob das Kennzeichen zur Tatzeit eine gültige Buchung hat –
+anbieterneutral. Die App spricht nie selbst mit einem Anbieter, sondern nur mit Parkhub.
+
+**Offline – im Schichtpaket** (optional, neues Feld):
+
+```json
+"buchungen": [ { "anbieter": "parkarea", "kba": "2125", "kennzeichen": "HRO-AB123",
+                 "von": "2026-12-07T20:00", "bis": "2026-12-08T06:00" } ]
+```
+
+Gedacht für alles, was **vorher gebucht** ist (z. B. nächtliche Vermietung über ParkArea).
+Nur Buchungen für die Objekte des Mitarbeiters und den Schichtzeitraum, nur Kennzeichen + Zeitraum.
+
+**Live – mit Netz** (für spontane Buchungen, z. B. EasyPark):
+
+`GET /api/v1/parkguard/buchung?kennzeichen=…&kba=…&zeit=JJJJ-MM-TTTHH:MM` · Bearer-Geräteschlüssel
+
+Antwort: `{"gueltig": true, "anbieter": "easypark", "bis": "2026-12-07T18:00"}` bzw.
+`{"gueltig": false}`. Parkhub fragt dafür alle angebundenen Anbieter ab. Die App wartet höchstens
+ein paar Sekunden; ohne Antwort wird ohne Hinweis weitergearbeitet.
+
+Bei einem Treffer zeigt die App „Gültige …-Buchung zur Tatzeit – in der Regel KEIN Ticket" und fragt
+vor dem Druck nach. Der nachträgliche Abgleich in Parkhub (Abschnitt 2) bleibt die letzte Sicherung.

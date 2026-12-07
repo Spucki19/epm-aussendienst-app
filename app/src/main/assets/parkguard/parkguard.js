@@ -362,7 +362,7 @@
       + '<div class="zeile" style="margin-top:6px;align-items:center"><div><select id="kz-art">'
       + '<option value="normal">Normal (Inland/Ausland)</option><option value="ausfuhr">Ausfuhrkennzeichen</option><option value="kurzzeit">Kurzzeitkennzeichen</option>'
       + '</select></div></div>'
-      + '<div id="kz-warnungen"></div>'
+      + '<div id="kz-warnungen"></div><div id="buchung-warnung"></div>'
 
       + '<div class="zeile"><div><label>Fahrzeug</label><select id="fahrzeug">'
       + ['PKW', 'LKW', 'Krad', 'Transporter', 'Anhänger', 'Sonstiges'].map(function (x) { return '<option>' + x + '</option>'; }).join('')
@@ -475,6 +475,44 @@
     // sonst verschiebt sich die Seite genau in dem Moment, in dem der MA auf den naechsten Knopf tippt.
     var pruefTimer = null;
     function pruefenBald() { clearTimeout(pruefTimer); pruefTimer = setTimeout(pruefen, 350); }
+
+    /**
+     * Buchungen (EasyPark, ParkArea, ...): offline gegen paket.buchungen, mit Netz zusaetzlich live
+     * ueber Parkhub. Eine gueltige Buchung heisst in der Regel: KEIN Ticket. Parkhub prueft beim
+     * Eingang ohnehin noch einmal nach (Buchungen, die erst nach dem Abgleich entstanden sind).
+     */
+    var ANBIETER = { easypark: 'EasyPark', parkarea: 'ParkArea' };
+    var liveAnfrage = null, liveTimer = null;
+    function buchungText(b) {
+      return '🅿 Gültige ' + esc(ANBIETER[String(b.anbieter || '').toLowerCase()] || b.anbieter || '') + '-Buchung zur Tatzeit'
+        + (b.bis ? ' (bis ' + esc(String(b.bis).replace('T', ' ').substr(0, 16)) + ')' : '') + ' – in der Regel KEIN Ticket schreiben.';
+    }
+    function buchungPruefen() {
+      var box = $('buchung-warnung'); if (!box) return;
+      var kz = kzBuild(), n = kzNorm(kz), tz = $('tatzeit').value || jetztLokal();
+      var kba = gewObjekt ? String(gewObjekt.kba) : '';
+      box.innerHTML = '';
+      if (!kz || kz.length < 4) return;
+      var offline = ((paket && paket.buchungen) || []).filter(function (b) {
+        if (kzNorm(b.kennzeichen) !== n) return false;
+        if (b.kba && kba && String(b.kba) !== kba) return false;
+        var von = b.von ? String(b.von).replace(' ', 'T').substr(0, 16) : '', bis = b.bis ? String(b.bis).replace(' ', 'T').substr(0, 16) : '';
+        return (!von || tz >= von) && (!bis || tz <= bis);
+      });
+      if (offline.length) { box.innerHTML = '<div class="warnung w-rot">' + buchungText(offline[0]) + '</div>'; return; }
+      if (!status.online || typeof (app() || {}).buchungPruefen !== 'function') return;
+      clearTimeout(liveTimer);
+      liveTimer = setTimeout(function () {
+        liveAnfrage = kz;
+        pg('buchungPruefen', kz, kba, tz);
+      }, 600);
+    }
+    window.parkguardBuchung = function (json) {
+      var r; try { r = typeof json === 'string' ? JSON.parse(json) : json; } catch (e) { return; }
+      var box = $('buchung-warnung');
+      if (!box || !r || !r.ok || r.kennzeichen !== liveAnfrage || kzBuild() !== liveAnfrage) return;   // veraltete Antwort
+      box.innerHTML = r.gueltig ? '<div class="warnung w-rot">' + buchungText(r) + '</div>' : '';
+    };
     ['kz-ort', 'kz-bu', 'kz-za'].forEach(function (id) { $(id).addEventListener('input', function () { kzBuild(); entwurfMerken(); pruefenBald(); }); });
     $('tatzeit').addEventListener('change', pruefenBald);
     $('kz-suffix').addEventListener('change', function () { pruefen(); entwurfMerken(); });
@@ -483,7 +521,7 @@
     /** Pruefungen gegen die lokalen Daten: Whitelist, heute schon erfasst, Wiederholungstaeter. */
     function pruefen() {
       var kz = kzBuild(), box = $('kz-warnungen'), html = '';
-      if (!kz || kz.length < 4) { box.innerHTML = ''; return; }
+      if (!kz || kz.length < 4) { box.innerHTML = ''; if ($('buchung-warnung')) $('buchung-warnung').innerHTML = ''; return; }
       var n = kzNorm(kz), tz = $('tatzeit').value || jetztLokal(), tag = tz.substr(0, 10);
       var kba = gewObjekt ? String(gewObjekt.kba) : null;
 
@@ -522,6 +560,7 @@
       if (wd.length) html += '<div class="warnung w-rot">🔁 Wiederholungstäter: in den letzten 30 Tagen schon an ' + wd.length + ' Tag' + (wd.length === 1 ? '' : 'en')
         + ' erfasst (zuletzt ' + wd[wd.length - 1].split('-').reverse().join('.') + ').</div>';
       box.innerHTML = html;
+      buchungPruefen();
     }
 
     // ---------- Fotos
@@ -673,6 +712,7 @@
       if (l && !l.drin && !confirm('Du bist ' + l.meter + ' m vom Objekt ' + gewObjekt.kba + ' entfernt (Bereich ' + l.radius + ' m).\nTrotzdem für dieses Objekt drucken?')) return;
       if ($('kz-warnungen').querySelector('.w-rot') && /Whitelist/.test($('kz-warnungen').textContent)
         && !confirm('Das Kennzeichen steht auf der Whitelist. Wirklich ein Ticket drucken?')) return;
+      if ($('buchung-warnung').textContent && !confirm('Für das Kennzeichen gibt es eine gültige Buchung. Wirklich ein Ticket drucken?')) return;
       var btn = $('btn-drucken'); btn.disabled = true; btn.textContent = 'Speichere …';
       sichern().then(function (id) {
         var r = pg('ticketDrucken', id);
