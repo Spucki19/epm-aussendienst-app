@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Unverschluesseltes HTTP ist grundsaetzlich aus. Ausnahme NUR fuer den internen Parkhub-Testserver
+     (WLAN/VPN im Buero). Im Live-Betrieb laeuft Parkhub ueber HTTPS, dann diese Ausnahme entfernen. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">172.21.100.28</domain>
+    </domain-config>
+</network-security-config>

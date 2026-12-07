@@ -2,15 +2,18 @@
 
 Stand: 06.12.2026 · Gegenstück zu `app/src/main/java/de/epm/aussendienst/offline/`
 
-Parkguard arbeitet während der Schicht komplett gegen den lokalen Speicher. Das Portal
-liefert vorher das Schichtpaket und nimmt danach Fälle und Fotos entgegen. Alle Aufrufe
+Parkguard arbeitet während der Schicht komplett gegen den lokalen Speicher. **Parkhub**
+(EPM-Verwaltung, nicht das Portal) liefert vorher das Schichtpaket und nimmt danach Fälle
+und Fotos entgegen. Die Parkhub-Adresse wird bei der Einrichtung gesetzt
+(`Parkguard.geraetEinrichten(token, parkhubUrl)`, Testserver: Port 8090). Nur das
+Drucklogo kommt weiterhin vom Portal. Alle Aufrufe
 tragen den Geräte-Schlüssel als `Authorization: Bearer <geraete_token>`. Der Schlüssel
 wird bei der Einrichtung im Büro auf das Gerät gelegt und steht **nie** im Quellcode
 (dieses Repository ist öffentlich).
 
 ## 1. Schichtpaket abholen
 
-`GET /api/v1/parkguard/schichtpaket`
+`GET /api/v1/parkguard/schichtpaket[?modus=fest|springer]`
 
 Antwort (Beispiel):
 
@@ -30,6 +33,8 @@ Antwort (Beispiel):
 }
 ```
 
+- `objekte[].gps` darf `null` sein (Koordinaten werden in Parkhub nachgepflegt) – die App
+  prüft den GPS-Radius nur, wenn er gesetzt ist. `bundesland` Standard `MV`.
 - `modus`: `fest` = nur zugewiesene Objekte, `springer` = alle manuell bestreiften Objekte.
 - `katalog[].betrag` und `zahlung` braucht die App für das **Offline-Ticket**
   (Betrag, Bankblock, GiroCode). Das Drucklogo holt die App bei Schichtbeginn von
@@ -62,8 +67,11 @@ Antwort (Beispiel):
 }
 ```
 
-Antwort: `{"ok": true}`
+Antwort: `{"ok": true}` oder `{"ok": false, "fehler": "…"}`
 
+- Parkhub prüft Aktenzeichen/Kassenzeichen vor der Übernahme (Quelle 2, Jahr, Stellen 4–7 =
+  MA-Kürzel des Geräts, Modulo-11). Bei `ok:false` bleibt der Fall auf dem Gerät, der Fehler
+  wird am Fall vermerkt und die App versucht es erneut.
 - **`id` ist der Schlüssel.** Kommt derselbe Fall zweimal (Verbindungsabbruch), legt das
   Portal ihn nur einmal an und antwortet trotzdem `{"ok": true}`.
 - `status = "storniert_vor_ort"`: Korrektur vor Ort. `daten.storno_vor_ort` enthält

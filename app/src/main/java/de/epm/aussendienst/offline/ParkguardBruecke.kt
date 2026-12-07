@@ -41,16 +41,22 @@ class ParkguardBruecke(
 
     // ---------------- Einrichtung & Schicht ----------------
 
-    /** Einmalig im Buero: Geraete-Schluessel hinterlegen (kommt aus Parkhub, steht NIE im Quellcode). */
+    /**
+     * Einmalig im Buero: Geraete-Schluessel und Parkhub-Adresse hinterlegen
+     * (z. B. Testserver "http://<server>:8090"). Beides steht NIE im Quellcode.
+     */
     @JavascriptInterface
-    fun geraetEinrichten(token: String): String = sicher {
+    fun geraetEinrichten(token: String, parkhubUrl: String): String = sicher {
         require(token.length >= 16) { "Geraete-Schluessel ungueltig" }
+        require(parkhubUrl.startsWith("http://") || parkhubUrl.startsWith("https://")) { "Parkhub-Adresse ungueltig" }
         db.metaSchreiben("geraete_token", token)
+        db.metaSchreiben("parkhub_url", parkhubUrl.trim().trimEnd('/'))
         JSONObject()
     }
 
     @JavascriptInterface
-    fun eingerichtet(): Boolean = !db.metaLesen("geraete_token").isNullOrBlank()
+    fun eingerichtet(): Boolean =
+        !db.metaLesen("geraete_token").isNullOrBlank() && !db.metaLesen("parkhub_url").isNullOrBlank()
 
     /** Schichtbeginn (im WLAN): Paket holen. Ergebnis kommt asynchron an window.parkguardSchichtpaket(json). */
     @JavascriptInterface

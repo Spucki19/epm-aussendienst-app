@@ -14,12 +14,22 @@ import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManager
 import javax.net.ssl.X509TrustManager
 
-/** Adressen des Portals (Parkflow-Server). */
+/**
+ * Server-Adressen.
+ *  - Parkhub (EPM-Verwaltung): Schichtpaket, Fall- und Foto-Upload. Adresse wird bei der Einrichtung
+ *    im Buero gesetzt (Testserver z. B. Port 8090), damit Test/Live ohne App-Neubau wechselbar sind.
+ *  - Portal (Parkflow): Drucklogo.
+ */
 object Portal {
     const val BASIS = "https://parkflow.parkarea-solutions.de:18443"
     const val HOST = "parkflow.parkarea-solutions.de"
 
-    // Endpunkte fuer den Offline-Betrieb (Gegenstueck im Portal: docs/offline-schnittstelle.md)
+    /** Parkhub-Adresse aus der Einrichtung (ohne / am Ende). */
+    fun parkhubBasis(db: OfflineDb): String =
+        db.metaLesen("parkhub_url")?.trimEnd('/')?.takeIf { it.isNotBlank() }
+            ?: throw IllegalStateException("Parkhub-Adresse nicht eingerichtet")
+
+    // Endpunkte fuer den Offline-Betrieb (liegen in PARKHUB, siehe docs/offline-schnittstelle.md)
     const val PFAD_SCHICHTPAKET = "/api/v1/parkguard/schichtpaket"
     const val PFAD_FALL = "/api/v1/parkguard/fall"
     const val PFAD_FOTO = "/api/v1/parkguard/foto"
@@ -35,12 +45,14 @@ object Portal {
         SSLContext.getInstance("TLS").apply { init(null, tm, SecureRandom()) }
     }
 
-    fun oeffne(pfad: String, token: String?): HttpURLConnection {
-        val url = URL(BASIS + pfad)
+    /** Eigene Server (Portal-Host und eingerichteter Parkhub-Host) mit eigenem Zertifikat zulassen. */
+    fun oeffne(basis: String, pfad: String, token: String?): HttpURLConnection {
+        val url = URL(basis + pfad)
         val con = url.openConnection() as HttpURLConnection
-        if (con is HttpsURLConnection && url.host == HOST) {
+        val eigenerHost = url.host
+        if (con is HttpsURLConnection && (eigenerHost == HOST || basis != BASIS)) {
             con.sslSocketFactory = eigenerKontext.socketFactory
-            con.hostnameVerifier = javax.net.ssl.HostnameVerifier { h, _ -> h == HOST }
+            con.hostnameVerifier = javax.net.ssl.HostnameVerifier { h, _ -> h == eigenerHost }
         }
         con.connectTimeout = 15_000
         con.readTimeout = 60_000
@@ -155,7 +167,7 @@ class Uebertragung(private val ctx: Context) {
         val datei = File(foto.getString(if (original) "datei" else "datei_klein"))
         if (!datei.exists()) return false
         return try {
-            val con = Portal.oeffne(Portal.PFAD_FOTO, token)
+            val con = Portal.oeffne(Portal.parkhubBasis(db), Portal.PFAD_FOTO, token)
             con.requestMethod = "POST"
             con.doOutput = true
             con.setRequestProperty("Content-Type", "image/jpeg")
@@ -176,7 +188,7 @@ class Uebertragung(private val ctx: Context) {
     }
 
     private fun postJson(pfad: String, token: String?, body: JSONObject): JSONObject {
-        val con = Portal.oeffne(pfad, token)
+        val con = Portal.oeffne(Portal.parkhubBasis(db), pfad, token)
         con.requestMethod = "POST"
         con.doOutput = true
         con.setRequestProperty("Content-Type", "application/json; charset=utf-8")
@@ -194,7 +206,10 @@ class Uebertragung(private val ctx: Context) {
      */
     fun schichtpaketHolen(): String {
         val token = db.metaLesen("geraete_token")
-        val con = Portal.oeffne(Portal.PFAD_SCHICHTPAKET, token)
+        // modus (fest/springer) legt das Buero je MA in Parkhub fest; die App schickt nur den
+        // zuletzt bekannten Wert mit, falls Parkhub ihn erwartet.
+        val modus = db.metaLesen("modus")?.let { "?modus=$it" } ?: ""
+        val con = Portal.oeffne(Portal.parkhubBasis(db), Portal.PFAD_SCHICHTPAKET + modus, token)
         con.requestMethod = "GET"
         val code = con.responseCode
         val text = (if (code in 200..299) con.inputStream else con.errorStream)?.bufferedReader()?.readText() ?: ""
@@ -208,7 +223,7 @@ class Uebertragung(private val ctx: Context) {
     /** Drucklogo einmal pro Schicht holen und fuer den Offline-Druck speichern (Fehler sind egal). */
     private fun drucklogoHolen(token: String?) {
         try {
-            val con = Portal.oeffne(Portal.PFAD_DRUCKLOGO, token)
+            val con = Portal.oeffne(Portal.BASIS, Portal.PFAD_DRUCKLOGO, token)
             if (con.responseCode in 200..299) {
                 val bytes = con.inputStream.use { it.readBytes() }
                 if (bytes.size > 100) TicketVorlage.logoDatei(ctx).writeBytes(bytes)
@@ -228,6 +243,7 @@ class SchichtpaketSpeicher(ctx: Context) {
         db.paketSchreiben("schichtpaket", json, jetzt)
         val maNr = p.optString("ma_nr", "")
         if (maNr.isNotEmpty()) db.metaSchreiben("ma_nr", maNr)
+        p.optString("modus", "").takeIf { it == "fest" || it == "springer" }?.let { db.metaSchreiben("modus", it) }
         p.optJSONObject("aktenzeichen")?.let { az ->
             val jahr2 = az.optInt("jahr", Aktenzeichen.aktuellesJahr2()) % 100
             az.optString("quelle", "").takeIf { it.length == 1 }?.let { db.metaSchreiben("az_quelle", it) }
