@@ -64,6 +64,6 @@ jobs:
             -H "Authorization: Bearer $TOKEN" \
             -F "apk=@app/build/outputs/apk/debug/app-debug.apk" \
             -F "version=$VERSION" \
-            "$PORTAL_URL/api/v1/app/upload"
+            "$PORTAL_URL/mobil/app/upload"
           echo
           echo "Hochgeladen: $VERSION"
