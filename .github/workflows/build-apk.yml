@@ -4,6 +4,12 @@ on:
   push:
   workflow_dispatch:
 
+# Branches, deren Builds automatisch auf die Installationsseite im Portal gehen.
+# Andere Branches bauen nur (APK als Artifact zum Testen).
+env:
+  PORTAL_BRANCHES: "main offline-seiten"
+  PORTAL_URL: "https://parkflow.parkarea-solutions.de:18443"
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -21,12 +27,43 @@ jobs:
         with:
           gradle-version: '8.7'
 
+      # Fester Signaturschluessel (GitHub-Secret), damit jede neue Version sich ueber die alte
+      # installiert, ohne Deinstallieren und ohne Verlust der Offline-Faelle auf dem Handy.
+      - name: Signaturschluessel einrichten
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_DEBUG_KEYSTORE }}
+        run: |
+          if [ -n "$KEYSTORE" ]; then
+            mkdir -p ~/.android
+            echo "$KEYSTORE" | base64 -d > ~/.android/debug.keystore
+            echo "FESTER_SCHLUESSEL=1" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Secret ANDROID_DEBUG_KEYSTORE fehlt – APK wird mit Einmal-Schluessel signiert (Update ueber alte App nicht moeglich)."
+          fi
+
       - name: Debug-APK bauen
         run: gradle assembleDebug --no-daemon
 
-      - name: APK hochladen
+      - name: APK als Artifact ablegen
         uses: actions/upload-artifact@v4
         with:
           name: EPM-Druckertest-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      - name: Ins Portal hochladen (Installationsseite)
+        env:
+          TOKEN: ${{ secrets.PORTAL_UPLOAD_TOKEN }}
+        run: |
+          case " $PORTAL_BRANCHES " in *" $GITHUB_REF_NAME "*) ;; *) echo "Branch $GITHUB_REF_NAME geht nicht ins Portal."; exit 0;; esac
+          if [ -z "$TOKEN" ]; then echo "::warning::Secret PORTAL_UPLOAD_TOKEN fehlt – kein Upload ins Portal."; exit 0; fi
+          if [ "$FESTER_SCHLUESSEL" != "1" ]; then echo "::error::Ohne festen Signaturschluessel wird nicht ins Portal hochgeladen."; exit 1; fi
+          NAME=$(grep -o 'versionName = "[^"]*"' app/build.gradle.kts | head -1 | cut -d'"' -f2)
+          VERSION="$NAME Build $GITHUB_RUN_NUMBER (${GITHUB_SHA::7})"
+          curl -fsS --retry 3 --retry-delay 5 \
+            -H "Authorization: Bearer $TOKEN" \
+            -F "apk=@app/build/outputs/apk/debug/app-debug.apk" \
+            -F "version=$VERSION" \
+            "$PORTAL_URL/api/v1/app/upload"
+          echo
+          echo "Hochgeladen: $VERSION"

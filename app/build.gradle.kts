@@ -11,8 +11,11 @@ android {
         applicationId = "de.epm.aussendienst"
         minSdk = 24
         targetSdk = 34
-        versionCode = 3
-        versionName = "1.2-offline"
+        // Im GitHub-Build zaehlt die Laufnummer hoch, damit jede neue APK sich als Update ueber
+        // die alte installiert (Android verweigert niedrigere versionCodes).
+        val buildNr = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+        versionCode = if (buildNr != null) 100 + buildNr else 3
+        versionName = "1.2-offline" + (if (buildNr != null) " (Build $buildNr)" else "")
     }
 
     buildTypes {
