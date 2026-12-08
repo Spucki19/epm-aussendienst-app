@@ -369,7 +369,6 @@
       + '<h1>' + (bestehend ? (korrektur ? 'Neuerfassung (Korrektur)' : 'Fall bearbeiten') : 'Fall aufnehmen') + '</h1>'
       + korrInfo
       + '<form class="form-mob" id="f" autocomplete="off">'
-      + '<label>Objekt</label>'
       + '<div id="obj-wahl"></div>'
       + '<div id="obj-gewaehlt"></div>'
       + '<div id="obj-lage"></div>'
@@ -438,47 +437,69 @@
       }
       wahlZeigen(); lageZeigen(); pruefen(); entwurfMerken();
     }
-    function wahlZeigen(filter) {
+    // Zwei Felder: Stadt und Strasse – Vorschlaege erscheinen sofort beim Antippen und filtern ab dem ersten Buchstaben
+    function wahlZeigen() {
       var box = $('obj-wahl'); if (!box) return;
-      if (gewObjekt) {
-        box.innerHTML = '<button type="button" class="knopf grau klein" id="obj-aendern">Anderes Objekt wählen</button>';
-        $('obj-aendern').onclick = function () { gewObjekt = null; $('obj-gewaehlt').innerHTML = ''; wahlZeigen(); lageZeigen(); pruefen(); };
+      if (box.dataset.fertig) {   // Felder nur einmal aufbauen, danach nur Werte setzen
+        $('obj-stadt').value = gewStadt || '';
+        $('obj-such').value = gewObjekt ? adrTeile(gewObjekt).strasse : '';
+        $('stadt-liste').style.display = 'none'; $('obj-liste').style.display = 'none';
         return;
       }
-      if (!gewStadt || staedte().indexOf(gewStadt) < 0) {
-        // Schritt 1: Stadt antippen (naechstgelegene zuerst)
-        var namen = staedte();
-        if (pos) {
-          var abst = {};
-          objekte().forEach(function (o) { var l = lageZu(o), s = adrTeile(o).ort; if (l && (abst[s] == null || l.meter < abst[s])) abst[s] = l.meter; });
-          namen.sort(function (a, b) { return (abst[a] != null ? abst[a] : 1e12) - (abst[b] != null ? abst[b] : 1e12) || a.localeCompare(b, 'de'); });
-        }
-        var html = '<div class="schritt">1. Stadt antippen</div>';
-        html += '<input id="stadt-filter" type="search" placeholder="Stadt eintippen – filtert ab dem ersten Buchstaben" value="' + esc(filter || '') + '">';
-        var q = normText(filter || '');
-        html += '<div class="kacheln">';
-        namen.filter(function (s) { return wortAnfang(normText(s), q); }).forEach(function (s) {
-          var n = objekte().filter(function (o) { return adrTeile(o).ort === s; }).length;
-          html += '<button type="button" class="kachel" data-stadt="' + esc(s) + '">' + esc(s) + '<small>' + n + '</small></button>';
-        });
-        box.innerHTML = html + '</div>';
-        Array.prototype.forEach.call(box.querySelectorAll('.kachel'), function (k) {
-          k.onclick = function () { gewStadt = k.dataset.stadt; speicherSchreiben('pg-stadt', gewStadt); wahlZeigen(); };
-        });
-        var f = $('stadt-filter');
-        if (f) { f.oninput = function () { wahlZeigen(f.value); var g = $('stadt-filter'); g.focus(); g.setSelectionRange(g.value.length, g.value.length); }; }
-        return;
+      box.dataset.fertig = '1';
+      box.innerHTML = '<label class="feldname">Stadt</label>'
+        + '<input id="obj-stadt" type="search" autocomplete="off" placeholder="Stadt – z. B. Be für Berlin">'
+        + '<div class="strassen" id="stadt-liste" style="display:none"></div>'
+        + '<label class="feldname">Straße</label>'
+        + '<input id="obj-such" type="search" autocomplete="off" placeholder="Straße – z. B. Dro für Drontheimer">'
+        + '<div class="strassen" id="obj-liste" style="display:none"></div>';
+      $('obj-stadt').value = gewStadt || '';
+      $('obj-such').value = gewObjekt ? adrTeile(gewObjekt).strasse : '';
+      $('obj-stadt').addEventListener('focus', stadtListe);
+      $('obj-stadt').addEventListener('input', function () {
+        gewStadt = null;
+        if (gewObjekt) { gewObjekt = null; $('obj-gewaehlt').innerHTML = ''; $('obj-such').value = ''; lageZeigen(); pruefen(); }
+        stadtListe();
+      });
+      $('obj-such').addEventListener('focus', strassenListe);
+      $('obj-such').addEventListener('input', function () {
+        if (gewObjekt) { gewObjekt = null; $('obj-gewaehlt').innerHTML = ''; lageZeigen(); pruefen(); }
+        strassenListe();
+      });
+    }
+    function stadtListe() {
+      var q = normText($('obj-stadt').value), box = $('stadt-liste');
+      $('obj-liste').style.display = 'none';
+      var namen = staedte();
+      if (pos) {   // naechstgelegene Stadt zuerst
+        var abst = {};
+        objekte().forEach(function (o) { var l = lageZu(o), s = adrTeile(o).ort; if (l && (abst[s] == null || l.meter < abst[s])) abst[s] = l.meter; });
+        namen.sort(function (a, b) { return (abst[a] != null ? abst[a] : 1e12) - (abst[b] != null ? abst[b] : 1e12) || a.localeCompare(b, 'de'); });
       }
-      // Schritt 2: Strasse antippen – Liste sofort sichtbar, Tippen filtert ab dem ersten Buchstaben
-      box.innerHTML = '<div class="schritt">2. Straße antippen <a href="#" id="stadt-wechsel">' + esc(gewStadt) + ' ✎</a></div>'
-        + '<input id="obj-such" type="search" placeholder="Straße eintippen – filtert sofort">'
-        + '<div class="strassen" id="obj-liste"></div>';
-      $('stadt-wechsel').onclick = function (ev) { ev.preventDefault(); gewStadt = null; wahlZeigen(); };
-      $('obj-such').oninput = strassenListe;
-      strassenListe();
+      if (q) namen = namen.filter(function (s) { return wortAnfang(normText(s), q); });
+      box.innerHTML = '';
+      namen.forEach(function (s) {
+        var row = document.createElement('div'), n = objekte().filter(function (o) { return adrTeile(o).ort === s; }).length;
+        row.innerHTML = '<b>' + esc(s) + '</b><small>' + n + (n === 1 ? ' Objekt' : ' Objekte') + '</small>';
+        row.onclick = function () {
+          gewStadt = s; speicherSchreiben('pg-stadt', s);
+          $('obj-stadt').value = s; box.style.display = 'none';
+          $('obj-such').value = ''; $('obj-such').focus(); strassenListe();
+        };
+        box.appendChild(row);
+      });
+      if (!namen.length) box.innerHTML = '<div class="leer">Keine Stadt mit „' + esc($('obj-stadt').value) + '“</div>';
+      box.style.display = 'block';
     }
     function strassenListe() {
       var q = normText($('obj-such').value), box = $('obj-liste');
+      $('stadt-liste').style.display = 'none';
+      if (!gewStadt) {   // Stadt getippt, aber nicht angetippt: eindeutigen Treffer uebernehmen
+        var t = normText($('obj-stadt').value), treffer = staedte().filter(function (s) { return wortAnfang(normText(s), t); });
+        if (t && treffer.length === 1) { gewStadt = treffer[0]; $('obj-stadt').value = gewStadt; speicherSchreiben('pg-stadt', gewStadt); }
+      }
+      box.style.display = 'block';
+      if (!gewStadt) { box.innerHTML = '<div class="leer">Bitte zuerst oben die Stadt auswählen</div>'; return; }
       var liste = objekte().filter(function (o) { return adrTeile(o).ort === gewStadt; });
       if (q) liste = liste.filter(function (o) {
         return wortAnfang(normText(adrTeile(o).strasse), q) || wortAnfang(normText(o.name || ''), q) || String(o.kba).indexOf(q) === 0;
@@ -493,7 +514,7 @@
         var row = document.createElement('div'), l = lageZu(o);
         row.innerHTML = '<b>' + esc(adrTeile(o).strasse) + '</b>' + (o.name ? ' · ' + esc(o.name) : '')
           + '<small>Objekt ' + esc(o.kba) + (l ? ' · ' + l.meter + ' m' : '') + '</small>';
-        row.onclick = function () { objektSetzen(o); };
+        row.onclick = function () { objektSetzen(o); box.style.display = 'none'; };
         box.appendChild(row);
       });
       if (!liste.length) box.innerHTML = '<div class="leer">Keine passende Straße in ' + esc(gewStadt) + '</div>';
