@@ -18,6 +18,19 @@ android {
         versionName = "1.2-offline" + (if (buildNr != null) " (Build $buildNr)" else "")
     }
 
+    // Fester Signaturschluessel aus der CI (Secret). Ohne ihn signiert Gradle mit einem
+    // zufaelligen Debug-Schluessel – dann klappt kein Update ueber die installierte App.
+    signingConfigs {
+        getByName("debug") {
+            System.getenv("PARKGUARD_KEYSTORE")?.takeIf { file(it).exists() }?.let {
+                storeFile = file(it)
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false

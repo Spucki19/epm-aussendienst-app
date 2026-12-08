@@ -37,6 +37,7 @@ jobs:
             mkdir -p ~/.android
             echo "$KEYSTORE" | base64 -d > ~/.android/debug.keystore
             echo "FESTER_SCHLUESSEL=1" >> "$GITHUB_ENV"
+            echo "PARKGUARD_KEYSTORE=$HOME/.android/debug.keystore" >> "$GITHUB_ENV"
           else
             echo "::warning::Secret ANDROID_DEBUG_KEYSTORE fehlt – APK wird mit Einmal-Schluessel signiert (Update ueber alte App nicht moeglich)."
           fi
@@ -47,8 +48,13 @@ jobs:
       - name: Signatur pruefen (Fingerabdruck muss bei jedem Build gleich sein)
         run: |
           AS=$(ls -d $ANDROID_HOME/build-tools/*/ | sort -V | tail -1)apksigner
-          "$AS" verify --print-certs app/build/outputs/apk/debug/app-debug.apk | grep -i "SHA-256\|DN"
-          keytool -list -v -keystore ~/.android/debug.keystore -storepass android 2>&1 | grep -i "SHA256\|Alias" || true
+          IST=$("$AS" verify --print-certs app/build/outputs/apk/debug/app-debug.apk | grep -i "SHA-256 digest" | head -1 | awk '{print $NF}')
+          echo "APK signiert mit: $IST"
+          if [ "$FESTER_SCHLUESSEL" = "1" ]; then
+            SOLL=$(keytool -list -v -keystore "$PARKGUARD_KEYSTORE" -storepass android -alias androiddebugkey | grep "SHA256:" | awk '{print $2}' | tr -d ':' | tr 'A-F' 'a-f')
+            echo "Fester Schluessel:  $SOLL"
+            [ "$IST" = "$SOLL" ] || { echo "::error::APK ist NICHT mit dem festen Schluessel signiert"; exit 1; }
+          fi
 
       - name: APK als Artifact ablegen
         uses: actions/upload-artifact@v4
