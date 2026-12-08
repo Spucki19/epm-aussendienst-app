@@ -1000,7 +1000,7 @@
       var i = t.indexOf('='); if (i > 0) q[t.substr(0, i)] = decodeURIComponent(t.substr(i + 1));
     });
     // Vorgabe: EPM-Parkhub. Bei Kopplung per QR-Code kommt die Adresse aus dem Code.
-    var PARKHUB_STANDARD = 'http://172.21.100.28:8090';
+    var PARKHUB_STANDARD = 'https://parkflow.parkarea-solutions.de:18443';
     var server = q.server || speicherLesen('pg-server') || PARKHUB_STANDARD;
     html += '<div class="abschnitt"><h2>' + (eingerichtet ? 'Gerät neu koppeln' : 'Gerät koppeln') + '</h2>'
       + '<p class="leise klein">In Parkhub unter <b>Geräte</b> ein Gerät anlegen. Den QR-Code mit der Handy-Kamera scannen – oder hier den 6-stelligen Code eintippen. Der Code gilt einmal und nur kurz.</p>'
