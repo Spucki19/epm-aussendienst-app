@@ -166,7 +166,7 @@
     var btn = $('schicht-btn'); if (btn) btn.disabled = false;
     if (r && r.ok) {
       paketLaden();
-      melde(r.nur_paket ? 'Schichtpaket aktualisiert.' : 'Schicht begonnen – Paket geladen (MA ' + r.ma_nr + ').', 'ok');
+      melde(r.nur_paket ? 'Daten geladen.' : 'Schicht begonnen – Paket geladen (MA ' + r.ma_nr + ').', 'ok');
     } else {
       var t = (r && r.fehler) || 'unbekannter Fehler';
       melde('Schichtpaket nicht geladen: ' + t + (paket ? ' – Erfassung läuft mit dem gespeicherten Paket weiter.' : ''), 'fehler');
@@ -312,7 +312,8 @@
 
     if (!paket) {
       inhalt.innerHTML = schichtBoxHtml()
-        + '<div class="warnung w-rot">Noch kein Schichtpaket auf dem Gerät. Bitte einmal im WLAN „Schicht beginnen" – danach geht die Erfassung auch ohne Netz.</div>';
+        + '<div class="warnung w-rot">Noch keine Daten (Objekte, Tatbestände) auf dem Gerät. Bitte einmal mit Netz laden – danach geht die Erfassung auch ohne Netz.</div>'
+        + '<button type="button" class="knopf haupt" onclick="PG.paketAktualisieren()">Daten laden</button>';
       return;
     }
 
@@ -991,7 +992,7 @@
       + '<b>Drucker</b><div>' + esc(drucker || 'keiner gekoppelt') + '</div>'
       + '<b>App</b><div>Parkguard ' + esc((pf && pf.version) ? pf.version() : '') + '</div>'
       + '</div>'
-      + '<button type="button" class="knopf" id="e-paket"' + (eingerichtet ? '' : ' disabled') + '>Schichtpaket aktualisieren (Netz nötig)</button>'
+      + '<button type="button" class="knopf" id="e-paket"' + (eingerichtet ? '' : ' disabled') + '>Daten laden (Netz nötig, startet keine Schicht)</button>'
       + '<button type="button" class="knopf" id="e-test"' + (pf && pf.testdruck ? '' : ' disabled') + '>🖨 Testdruck</button>';
     // Einrichtung per Einmal-Code (QR-Code aus Parkhub oder 6 Ziffern)
     var q = {};
@@ -1023,7 +1024,9 @@
       var r; try { r = typeof json === 'string' ? JSON.parse(json) : json; } catch (e) { r = { ok: false, fehler: 'Antwort unlesbar' }; }
       var b = $('e-koppeln'); if (b) { b.disabled = false; b.textContent = 'Koppeln'; }
       if (r && r.ok) {
-        melde('Gerät gekoppelt' + (r.ma_nr ? ' – MA ' + r.ma_nr : '') + '. Jetzt „Schicht beginnen".', 'ok');
+        paketLaden();
+        melde('Gerät eingerichtet' + (r.ma_nr ? ' – MA ' + r.ma_nr : '') + '.'
+          + (r.paket_geladen ? ' Daten geladen.' : ' Daten konnten noch nicht geladen werden – später „Daten laden".'), r.paket_geladen ? 'ok' : 'fehler');
         statusAktualisieren();
         history.replaceState(null, '', '#erfassen'); ansicht();
       } else {

@@ -259,3 +259,19 @@ Antworten:
 
 Außerdem: Die Seite **Geräte** muss im Parkhub-Menü für die Leitung sichtbar sein (bisher nur
 über die direkte Adresse `/geraete` erreichbar).
+
+## 10. Einrichtung und Schichtbeginn sind getrennt
+
+Koppeln bzw. Ersteinrichtung startet **keine** Schicht und erzeugt **keinen** Schicht-/Zeitstempel.
+Die App holt das Schichtpaket mit einem Parameter, der den Zweck angibt:
+
+`GET /api/v1/parkguard/schichtpaket?zweck=<zweck>`
+
+| zweck | wann | darf Parkhub eine Schicht/Zeit buchen? |
+| --- | --- | --- |
+| `einrichtung` | direkt nach dem Koppeln | **nein** |
+| `aktualisieren` | „Daten laden“ während/außerhalb der Schicht | **nein** |
+| `schichtbeginn` | Knopf „Schicht beginnen“ | ja |
+
+Fehlt der Parameter (ältere App-Version), bitte wie `aktualisieren` behandeln – also nie
+automatisch eine Schicht anlegen.

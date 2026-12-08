@@ -208,12 +208,17 @@ class Uebertragung(private val ctx: Context) {
      * Schichtpaket vom Server holen (bei Schichtbeginn im WLAN). Uebernimmt MA-Nummer und den
      * Aktenzeichen-Stand des Servers. Liefert das Paket als JSON-Text.
      */
-    fun schichtpaketHolen(): String {
+    /**
+     * Schichtpaket holen. [zweck] sagt Parkhub, warum: "schichtbeginn" (nur dann zaehlt es als
+     * Schichtbeginn mit Zeitstempel), "einrichtung" (direkt nach dem Koppeln) oder "aktualisieren"
+     * (frische Daten waehrend der Schicht). Nur "schichtbeginn" darf eine Schicht erzeugen.
+     */
+    fun schichtpaketHolen(zweck: String): String {
         val token = db.metaLesen("geraete_token")
         // modus (fest/springer) legt das Buero je MA in Parkhub fest; die App schickt nur den
         // zuletzt bekannten Wert mit, falls Parkhub ihn erwartet.
-        val modus = db.metaLesen("modus")?.let { "?modus=$it" } ?: ""
-        val con = Portal.oeffne(Portal.parkhubBasis(db), Portal.PFAD_SCHICHTPAKET + modus, token)
+        val modus = db.metaLesen("modus")?.let { "&modus=$it" } ?: ""
+        val con = Portal.oeffne(Portal.parkhubBasis(db), Portal.PFAD_SCHICHTPAKET + "?zweck=" + zweck + modus, token)
         con.requestMethod = "GET"
         val code = con.responseCode
         val text = (if (code in 200..299) con.inputStream else con.errorStream)?.bufferedReader()?.readText() ?: ""

@@ -75,7 +75,11 @@ class ParkguardBruecke(
                 db.metaSchreiben("geraete_token", token)
                 db.metaSchreiben("parkhub_url", s)
                 r.optString("ma_nr").takeIf { it.isNotBlank() }?.let { db.metaSchreiben("ma_nr", it) }
+                // Gleich die Daten holen, damit das Geraet sofort erfassen kann – ausdruecklich
+                // OHNE Schichtbeginn (kein Schicht-/Zeitstempel). Scheitert das, bleibt die Kopplung gueltig.
+                val paketGeladen = try { Uebertragung(ctx).schichtpaketHolen("einrichtung"); true } catch (_: Exception) { false }
                 JSONObject().put("ma_nr", r.optString("ma_nr")).put("bezeichnung", r.optString("bezeichnung"))
+                    .put("paket_geladen", paketGeladen)
             }
             nachJs("if(window.parkguardGekoppelt){window.parkguardGekoppelt(${JSONObject.quote(antwort)});}")
         }
@@ -91,7 +95,7 @@ class ParkguardBruecke(
         thread {
             val antwort = sicher {
                 Uebertragung(ctx).lauf()                     // erst alles Offene loswerden
-                JSONObject(Uebertragung(ctx).schichtpaketHolen())
+                JSONObject(Uebertragung(ctx).schichtpaketHolen("schichtbeginn"))
                 if (db.metaLesen("schicht_aktiv") != "1") db.metaSchreiben("schicht_start", System.currentTimeMillis().toString())
                 db.metaSchreiben("schicht_aktiv", "1")
                 JSONObject().put("ma_nr", maNr())
@@ -108,7 +112,7 @@ class ParkguardBruecke(
     fun paketAktualisieren() {
         thread {
             val antwort = sicher {
-                JSONObject(Uebertragung(ctx).schichtpaketHolen())
+                JSONObject(Uebertragung(ctx).schichtpaketHolen("aktualisieren"))
                 JSONObject().put("ma_nr", maNr()).put("nur_paket", true)
             }
             nachJs("if(window.parkguardSchichtpaket){window.parkguardSchichtpaket(${JSONObject.quote(antwort)});}")
