@@ -369,12 +369,8 @@
       + '<h1>' + (bestehend ? (korrektur ? 'Neuerfassung (Korrektur)' : 'Fall bearbeiten') : 'Fall aufnehmen') + '</h1>'
       + korrInfo
       + '<form class="form-mob" id="f" autocomplete="off">'
-      + '<label>Stadt</label>'
-      + '<input id="obj-stadt" type="search" placeholder="Stadt wählen">'
-      + '<div class="auswahl" id="stadt-liste"></div>'
-      + '<label>Straße</label>'
-      + '<input id="obj-such" type="search" placeholder="Straße – ab dem ersten Buchstaben">'
-      + '<div class="auswahl" id="obj-liste"></div>'
+      + '<label>Objekt</label>'
+      + '<div id="obj-wahl"></div>'
       + '<div id="obj-gewaehlt"></div>'
       + '<div id="obj-lage"></div>'
 
@@ -428,11 +424,11 @@
     bestFotos.forEach(function (f) { bestArten[f.art] = (bestArten[f.art] || 0) + 1; });
 
     // ---------- Objekt
+    // Objektwahl in Schritten: Stadt antippen -> Strasse antippen (Liste sofort da, Tippen filtert)
+    var gewStadt = null;
     function objektSetzen(o, auto) {
       gewObjekt = o;
-      $('obj-such').value = o ? adrTeile(o).strasse : '';
-      $('obj-liste').style.display = 'none';
-      if (o) { $('obj-stadt').value = adrTeile(o).ort; speicherSchreiben('pg-stadt', adrTeile(o).ort); }
+      if (o) { gewStadt = adrTeile(o).ort; speicherSchreiben('pg-stadt', gewStadt); }
       $('obj-gewaehlt').innerHTML = o ? '<div class="gewaehlt">✓ ' + esc(adrTeile(o).strasse) + (o.name ? ' · ' + esc(o.name) : '')
         + '<br><small style="font-weight:400">' + esc(adrTeile(o).ort) + ' · Objekt ' + esc(o.kba) + '</small>'
         + (auto ? '<br><small style="font-weight:400">automatisch nach Standort gewählt</small>' : '') + '</div>' : '';
@@ -440,55 +436,52 @@
         speicherSchreiben('pg-objekt', String(o.kba));
         var t = $('tatort'); if (!t.value || t.dataset.auto === '1') { t.value = o.adresse || ''; t.dataset.auto = '1'; }
       }
-      lageZeigen(); pruefen(); entwurfMerken();
+      wahlZeigen(); lageZeigen(); pruefen(); entwurfMerken();
     }
-    function lageZeigen() {
-      var el = $('obj-lage'); if (!el) return;
-      if (!gewObjekt) { el.innerHTML = ''; return; }
-      if (!gewObjekt.gps) { el.innerHTML = '<div class="hinweis">Für dieses Objekt ist kein GPS-Bereich hinterlegt – keine Standortprüfung.</div>'; return; }
-      var l = lageZu(gewObjekt);
-      if (!l) { el.innerHTML = '<div class="hinweis">Standort wird ermittelt …</div>'; return; }
-      el.innerHTML = l.drin ? '<div class="hinweis" style="color:var(--gruen)">📍 im Objektbereich (' + l.meter + ' m)</div>'
-        : '<div class="warnung w-gelb">📍 Du bist ' + l.meter + ' m vom Objekt entfernt (Bereich ' + l.radius + ' m). Richtiges Objekt?</div>';
-    }
-    // Stadt
-    function stadtListe() {
-      var q = normText($('obj-stadt').value), box = $('stadt-liste');
-      var namen = staedte();
-      if (pos) {   // naechstgelegene Stadt zuerst
-        var abst = {};
-        objekte().forEach(function (o) { var l = lageZu(o), s = adrTeile(o).ort; if (l && (abst[s] == null || l.meter < abst[s])) abst[s] = l.meter; });
-        namen.sort(function (a, b) { return (abst[a] != null ? abst[a] : 1e12) - (abst[b] != null ? abst[b] : 1e12) || a.localeCompare(b, 'de'); });
+    function wahlZeigen(filter) {
+      var box = $('obj-wahl'); if (!box) return;
+      if (gewObjekt) {
+        box.innerHTML = '<button type="button" class="knopf grau klein" id="obj-aendern">Anderes Objekt wählen</button>';
+        $('obj-aendern').onclick = function () { gewObjekt = null; $('obj-gewaehlt').innerHTML = ''; wahlZeigen(); lageZeigen(); pruefen(); };
+        return;
       }
-      if (q) namen = namen.filter(function (s) { return wortAnfang(normText(s), q); });
-      box.innerHTML = '';
-      namen.forEach(function (s) {
-        var row = document.createElement('div'), n = objekte().filter(function (o) { return adrTeile(o).ort === s; }).length;
-        row.innerHTML = '<b>' + esc(s) + '</b><small>' + n + (n === 1 ? ' Objekt' : ' Objekte') + '</small>';
-        row.onmousedown = function (ev) { ev.preventDefault(); };
-        row.onclick = function () { stadtSetzen(s); };
-        box.appendChild(row);
-      });
-      if (!namen.length) box.innerHTML = '<div class="leer">Keine Stadt gefunden</div>';
-      box.style.display = 'block';
-    }
-    function stadtSetzen(s) {
-      $('obj-stadt').value = s; $('stadt-liste').style.display = 'none';
-      speicherSchreiben('pg-stadt', s);
-      if (gewObjekt && adrTeile(gewObjekt).ort !== s) objektSetzen(null);
-      $('obj-such').value = '';
-      $('obj-such').focus();
-    }
-    // Strasse (nur Objekte der gewaehlten Stadt)
-    function objektListe() {
-      var stadt = $('obj-stadt').value.trim(), q = normText($('obj-such').value), box = $('obj-liste');
-      if (!stadt || staedte().indexOf(stadt) < 0) {
-        box.innerHTML = '<div class="leer">Bitte zuerst die Stadt wählen</div>'; box.style.display = 'block'; return;
+      if (!gewStadt || staedte().indexOf(gewStadt) < 0) {
+        // Schritt 1: Stadt antippen (naechstgelegene zuerst)
+        var namen = staedte();
+        if (pos) {
+          var abst = {};
+          objekte().forEach(function (o) { var l = lageZu(o), s = adrTeile(o).ort; if (l && (abst[s] == null || l.meter < abst[s])) abst[s] = l.meter; });
+          namen.sort(function (a, b) { return (abst[a] != null ? abst[a] : 1e12) - (abst[b] != null ? abst[b] : 1e12) || a.localeCompare(b, 'de'); });
+        }
+        var html = '<div class="schritt">1. Stadt antippen</div>';
+        if (namen.length > 12) html += '<input id="stadt-filter" type="search" placeholder="Stadt filtern …" value="' + esc(filter || '') + '">';
+        var q = normText(filter || '');
+        html += '<div class="kacheln">';
+        namen.filter(function (s) { return wortAnfang(normText(s), q); }).forEach(function (s) {
+          var n = objekte().filter(function (o) { return adrTeile(o).ort === s; }).length;
+          html += '<button type="button" class="kachel" data-stadt="' + esc(s) + '">' + esc(s) + '<small>' + n + '</small></button>';
+        });
+        box.innerHTML = html + '</div>';
+        Array.prototype.forEach.call(box.querySelectorAll('.kachel'), function (k) {
+          k.onclick = function () { gewStadt = k.dataset.stadt; speicherSchreiben('pg-stadt', gewStadt); wahlZeigen(); };
+        });
+        var f = $('stadt-filter');
+        if (f) { f.oninput = function () { wahlZeigen(f.value); var g = $('stadt-filter'); g.focus(); g.setSelectionRange(g.value.length, g.value.length); }; }
+        return;
       }
-      var liste = objekte().filter(function (o) { return adrTeile(o).ort === stadt; });
+      // Schritt 2: Strasse antippen – Liste sofort sichtbar, Tippen filtert ab dem ersten Buchstaben
+      box.innerHTML = '<div class="schritt">2. Straße antippen <a href="#" id="stadt-wechsel">' + esc(gewStadt) + ' ✎</a></div>'
+        + '<input id="obj-such" type="search" placeholder="Straße eintippen – filtert sofort">'
+        + '<div class="strassen" id="obj-liste"></div>';
+      $('stadt-wechsel').onclick = function (ev) { ev.preventDefault(); gewStadt = null; wahlZeigen(); };
+      $('obj-such').oninput = strassenListe;
+      strassenListe();
+    }
+    function strassenListe() {
+      var q = normText($('obj-such').value), box = $('obj-liste');
+      var liste = objekte().filter(function (o) { return adrTeile(o).ort === gewStadt; });
       if (q) liste = liste.filter(function (o) {
-        var t = adrTeile(o);
-        return wortAnfang(normText(t.strasse), q) || wortAnfang(normText(o.name || ''), q) || String(o.kba).indexOf(q) === 0;
+        return wortAnfang(normText(adrTeile(o).strasse), q) || wortAnfang(normText(o.name || ''), q) || String(o.kba).indexOf(q) === 0;
       });
       liste.sort(function (a, b) {
         var la = lageZu(a), lb = lageZu(b);
@@ -500,20 +493,21 @@
         var row = document.createElement('div'), l = lageZu(o);
         row.innerHTML = '<b>' + esc(adrTeile(o).strasse) + '</b>' + (o.name ? ' · ' + esc(o.name) : '')
           + '<small>Objekt ' + esc(o.kba) + (l ? ' · ' + l.meter + ' m' : '') + '</small>';
-        row.onmousedown = function (ev) { ev.preventDefault(); };
         row.onclick = function () { objektSetzen(o); };
         box.appendChild(row);
       });
-      if (!liste.length) box.innerHTML = '<div class="leer">Keine passende Straße in ' + esc(stadt) + '</div>';
-      box.style.display = 'block';
+      if (!liste.length) box.innerHTML = '<div class="leer">Keine passende Straße in ' + esc(gewStadt) + '</div>';
     }
-    $('obj-stadt').addEventListener('input', stadtListe);
-    $('obj-stadt').addEventListener('focus', function () { $('obj-stadt').select(); stadtListe(); });
-    $('obj-stadt').addEventListener('blur', function () { setTimeout(function () { $('stadt-liste').style.display = 'none'; }, 150); });
-    $('obj-such').addEventListener('input', function () { if (gewObjekt) { gewObjekt = null; $('obj-gewaehlt').innerHTML = ''; lageZeigen(); pruefen(); } objektListe(); });
-    $('obj-such').addEventListener('focus', function () { $('obj-such').select(); objektListe(); });
-    $('obj-such').addEventListener('blur', function () { setTimeout(function () { $('obj-liste').style.display = 'none'; }, 150); });
-    if (speicherLesen('pg-stadt') && staedte().indexOf(speicherLesen('pg-stadt')) >= 0) $('obj-stadt').value = speicherLesen('pg-stadt');
+    function lageZeigen() {
+      var el = $('obj-lage'); if (!el) return;
+      if (!gewObjekt) { el.innerHTML = ''; return; }
+      if (!gewObjekt.gps) { el.innerHTML = '<div class="hinweis">Für dieses Objekt ist kein GPS-Bereich hinterlegt – keine Standortprüfung.</div>'; return; }
+      var l = lageZu(gewObjekt);
+      if (!l) { el.innerHTML = '<div class="hinweis">Standort wird ermittelt …</div>'; return; }
+      el.innerHTML = l.drin ? '<div class="hinweis" style="color:var(--gruen)">📍 im Objektbereich (' + l.meter + ' m)</div>'
+        : '<div class="warnung w-gelb">📍 Du bist ' + l.meter + ' m vom Objekt entfernt (Bereich ' + l.radius + ' m). Richtiges Objekt?</div>';
+    }
+    gewStadt = speicherLesen('pg-stadt');
 
     // ---------- Tatbestand
     function tbSetzen(t) {
@@ -727,7 +721,7 @@
     if (v.fahrzeug) $('fahrzeug').value = v.fahrzeug;
     $('notiz').value = v.notiz || '';
     var ob = objektZu(v.kba || (!bestehend ? letztesObjekt : null));
-    if (ob) objektSetzen(ob);
+    if (ob) objektSetzen(ob); else wahlZeigen();
     if (v.tatort) { $('tatort').value = v.tatort; $('tatort').dataset.auto = '0'; }
     if (v.tatbestand) tbSetzen(tatbestandZu(v.tatbestand) || { code: v.tatbestand, text: v.tatbestand_text || '', betrag: v.betrag });
     fotosZeigen(); pruefen();
