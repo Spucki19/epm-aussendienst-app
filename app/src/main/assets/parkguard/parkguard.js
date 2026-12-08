@@ -994,6 +994,8 @@
       + '</div>'
       + '<button type="button" class="knopf" id="e-paket"' + (eingerichtet ? '' : ' disabled') + '>Daten laden (Netz nötig, startet keine Schicht)</button>'
       + '<button type="button" class="knopf" id="e-test"' + (pf && pf.testdruck ? '' : ' disabled') + '>🖨 Testdruck</button>';
+    html += '<div class="abschnitt"><h2>App-Update</h2><p class="leise klein" id="e-update-info"></p>'
+      + '<button type="button" class="knopf" id="e-update">Nach Update suchen</button></div>';
     // Einrichtung per Einmal-Code (QR-Code aus Parkhub oder 6 Ziffern)
     var q = {};
     (location.hash.split('?')[1] || '').split('&').forEach(function (t) {
@@ -1038,6 +1040,12 @@
     $('e-koppeln').onclick = koppeln;
     if (q.code && server) setTimeout(koppeln, 300);   // aus dem QR-Code: direkt einlösen
     $('e-paket').onclick = paketAktualisieren;
+    $('e-update').onclick = function () {
+      var s = upd.stand;
+      if (s && s.ok && s.neu) updateInstallieren();
+      else { $('e-update-info').textContent = 'Suche …'; updatePruefen(); }
+    };
+    updateAnzeigen();
     $('e-test').onclick = function () { try { pf.testdruck(); melde('Testdruck gesendet …', 'ok'); } catch (e) { melde('Testdruck nicht möglich', 'fehler'); } };
     $('e-speichern').onclick = function () {
       var t = $('e-token').value.trim(), u = $('e-url').value.trim();
@@ -1086,7 +1094,52 @@
     else { document.documentElement.setAttribute('data-theme', 'light'); speicherSchreiben('portal-theme', 'light'); }
   }
 
-  window.PG = { schicht: schicht, jetztUebertragen: jetztUebertragen, themeWechsel: themeWechsel, paketAktualisieren: paketAktualisieren };
+  // ------------------------------------------------------------------ App-Update aus dem Portal
+  var upd = { stand: null, laedt: false, prozent: 0 };
+  function updateMoeglich() { return !!(window.Parkflow && window.Parkflow.updatePruefen); }
+  function updatePruefen() { if (updateMoeglich() && !upd.laedt) { try { window.Parkflow.updatePruefen(); } catch (e) { } } }
+  function updateInstallieren() {
+    if (!updateMoeglich() || upd.laedt) return;
+    upd.laedt = true; upd.prozent = 0; updateAnzeigen();
+    try { window.Parkflow.updateInstallieren(); } catch (e) { upd.laedt = false; melde('Update nicht möglich', 'fehler'); updateAnzeigen(); }
+  }
+  function updateText() {
+    var s = upd.stand;
+    if (upd.laedt) return 'Lade Update … ' + upd.prozent + ' %';
+    if (!s) return '';
+    if (!s.ok) return 'Update-Prüfung: ' + (s.fehler || 'nicht möglich');
+    return s.neu ? 'Neue Version verfügbar: Build ' + s.verfuegbar + ' (installiert: Build ' + s.eigener + ')' : 'App ist aktuell (Build ' + s.eigener + ').';
+  }
+  function updateAnzeigen() {
+    var b = $('update-hinweis'), s = upd.stand;
+    if (b) {
+      var zeigen = upd.laedt || (s && s.ok && s.neu);
+      b.hidden = !zeigen;
+      if (zeigen) {
+        b.innerHTML = '<span>' + esc(updateText()) + '</span>' + (upd.laedt ? '' : '<button type="button" onclick="PG.updateInstallieren()">Aktualisieren</button>');
+      }
+    }
+    var e = $('e-update-info');
+    if (e) {
+      e.textContent = updateText() || 'Noch nicht geprüft.';
+      var k = $('e-update');
+      if (k) {
+        k.disabled = upd.laedt || !updateMoeglich();
+        k.textContent = (s && s.ok && s.neu) ? 'Jetzt aktualisieren' : 'Nach Update suchen';
+      }
+    }
+  }
+  window.parkguardUpdate = function (json) {
+    var r; try { r = typeof json === 'string' ? JSON.parse(json) : json; } catch (e) { return; }
+    if (r.art === 'pruefen') { upd.stand = r; }
+    else if (r.art === 'laden' && r.ok) { upd.laedt = true; upd.prozent = r.prozent || 0; }
+    else if (r.art === 'bereit') { upd.laedt = false; melde('Installation geöffnet – bitte mit „Installieren“ bestätigen.', 'ok'); }
+    else { upd.laedt = false; melde(r.fehler || 'Update fehlgeschlagen', 'fehler'); }
+    updateAnzeigen();
+  };
+
+  window.PG = { schicht: schicht, jetztUebertragen: jetztUebertragen, themeWechsel: themeWechsel, paketAktualisieren: paketAktualisieren,
+    updateInstallieren: updateInstallieren, updatePruefen: updatePruefen };
 
   // ------------------------------------------------------------------ Start
   paketLaden();
@@ -1094,5 +1147,7 @@
   gpsStarten();
   ansicht();
   setInterval(statusAktualisieren, 10000);
+  setTimeout(updatePruefen, 3000);                       // beim Start einmal nachsehen
+  setInterval(updatePruefen, 4 * 60 * 60 * 1000);        // und danach alle 4 Stunden
   document.addEventListener('visibilitychange', function () { if (!document.hidden) statusAktualisieren(); });
 })();

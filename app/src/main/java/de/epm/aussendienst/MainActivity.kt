@@ -256,6 +256,41 @@ class MainActivity : AppCompatActivity() {
         fun testdruck() {
             thread { druckeTest() }
         }
+
+        /** Update-Pruefung; Antwort asynchron an window.parkguardUpdate({art:"pruefen", ...}). */
+        @JavascriptInterface
+        fun updatePruefen() {
+            thread {
+                val r = try { updater.pruefen().put("ok", true) }
+                        catch (e: Exception) { JSONObject().put("ok", false).put("fehler", e.message ?: "Portal nicht erreichbar") }
+                updateMelden(r.put("art", "pruefen"))
+            }
+        }
+
+        /** Update laden und Installationsdialog oeffnen. Fortschritt/Fehler an window.parkguardUpdate. */
+        @JavascriptInterface
+        fun updateInstallieren() {
+            if (!updater.installierenErlaubt()) {
+                updateMelden(JSONObject().put("ok", false).put("art", "freigabe")
+                    .put("fehler", "Bitte einmalig erlauben: „Apps aus dieser Quelle installieren“ – danach zurück und erneut tippen."))
+                runOnUiThread { try { updater.freigabeOeffnen() } catch (_: Exception) {} }
+                return
+            }
+            thread {
+                try {
+                    updater.ladenUndInstallieren { p -> updateMelden(JSONObject().put("ok", true).put("art", "laden").put("prozent", p)) }
+                    updateMelden(JSONObject().put("ok", true).put("art", "bereit"))
+                } catch (e: Exception) {
+                    updateMelden(JSONObject().put("ok", false).put("art", "laden").put("fehler", e.message ?: "Download fehlgeschlagen"))
+                }
+            }
+        }
+    }
+
+    private val updater by lazy { Updater(this, PORTAL_BASIS, PORTAL_HOST) { vertrauensvollerContext() } }
+
+    private fun updateMelden(r: JSONObject) = runOnUiThread {
+        web.evaluateJavascript("if(window.parkguardUpdate){window.parkguardUpdate(${JSONObject.quote(r.toString())});}", null)
     }
 
     private fun druckeTest() {

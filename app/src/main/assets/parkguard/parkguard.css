@@ -180,3 +180,8 @@ textarea { min-height: 60px; }
 .meldung.ok { background: #14523a; } .meldung.fehler { background: #7a2418; }
 
 .fuss { text-align: center; font-size: 11px; color: var(--leise); margin-top: 30px; opacity: .7; }
+
+/* App-Update */
+.update-hinweis { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--gruen-hell); color: var(--gruen); font-weight: 600; font-size: 14px; }
+.update-hinweis span { flex: 1; }
+.update-hinweis button { border: 0; border-radius: 8px; padding: 7px 12px; font-weight: 700; background: var(--gruen); color: #fff; }
