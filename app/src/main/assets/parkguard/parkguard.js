@@ -454,7 +454,7 @@
           namen.sort(function (a, b) { return (abst[a] != null ? abst[a] : 1e12) - (abst[b] != null ? abst[b] : 1e12) || a.localeCompare(b, 'de'); });
         }
         var html = '<div class="schritt">1. Stadt antippen</div>';
-        if (namen.length > 12) html += '<input id="stadt-filter" type="search" placeholder="Stadt filtern …" value="' + esc(filter || '') + '">';
+        html += '<input id="stadt-filter" type="search" placeholder="Stadt eintippen – filtert ab dem ersten Buchstaben" value="' + esc(filter || '') + '">';
         var q = normText(filter || '');
         html += '<div class="kacheln">';
         namen.filter(function (s) { return wortAnfang(normText(s), q); }).forEach(function (s) {
