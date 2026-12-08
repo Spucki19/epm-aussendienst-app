@@ -993,16 +993,50 @@
       + '</div>'
       + '<button type="button" class="knopf" id="e-paket"' + (eingerichtet ? '' : ' disabled') + '>Schichtpaket aktualisieren (Netz nötig)</button>'
       + '<button type="button" class="knopf" id="e-test"' + (pf && pf.testdruck ? '' : ' disabled') + '>🖨 Testdruck</button>';
-    html += '<div class="abschnitt"><h2>Einrichtung (nur im Büro)</h2>'
-      + '<p class="leise klein">Geräte-Schlüssel und Parkhub-Adresse aus Parkhub (Geräteverwaltung). Der Schlüssel bleibt nur auf diesem Gerät.</p>'
+    // Einrichtung per Einmal-Code (QR-Code aus Parkhub oder 6 Ziffern)
+    var q = {};
+    (location.hash.split('?')[1] || '').split('&').forEach(function (t) {
+      var i = t.indexOf('='); if (i > 0) q[t.substr(0, i)] = decodeURIComponent(t.substr(i + 1));
+    });
+    var server = q.server || speicherLesen('pg-server') || '';
+    html += '<div class="abschnitt"><h2>' + (eingerichtet ? 'Gerät neu koppeln' : 'Gerät koppeln') + '</h2>'
+      + '<p class="leise klein">In Parkhub unter <b>Geräte</b> ein Gerät anlegen. Den QR-Code mit der Handy-Kamera scannen – oder hier den 6-stelligen Code eintippen. Der Code gilt einmal und nur kurz.</p>'
+      + '<label class="feldname">Einrichtungs-Code</label><input id="e-code" inputmode="numeric" autocomplete="one-time-code" maxlength="12" placeholder="z. B. 482915" style="font-size:24px;letter-spacing:4px;text-align:center" value="' + esc(q.code || '') + '">'
+      + '<label class="feldname">Parkhub-Adresse</label><input id="e-server" type="url" autocomplete="off" placeholder="https://…" value="' + esc(server) + '">'
+      + '<button type="button" class="knopf haupt" id="e-koppeln">Koppeln</button>'
+      + '<div id="e-koppel-info"></div></div>';
+    html += '<details class="abschnitt"><summary class="leise">Mit Geräte-Schlüssel einrichten (Ausnahme)</summary>'
       + '<label class="feldname">Geräte-Schlüssel</label><input id="e-token" type="password" autocomplete="off" placeholder="' + (eingerichtet ? 'unverändert lassen' : 'Schlüssel eingeben') + '">'
-      + '<label class="feldname">Parkhub-Adresse</label><input id="e-url" type="url" placeholder="https://…" autocomplete="off">'
-      + '<button type="button" class="knopf grau" id="e-speichern">Speichern</button></div>';
+      + '<label class="feldname">Parkhub-Adresse</label><input id="e-url" type="url" placeholder="https://…" autocomplete="off" value="' + esc(server) + '">'
+      + '<button type="button" class="knopf grau" id="e-speichern">Speichern</button></details>';
     inhalt.innerHTML = html;
+    function koppeln() {
+      var c = $('e-code').value.replace(/\s+/g, ''), srv = $('e-server').value.trim();
+      if (c.length < 6) { melde('Bitte den Code aus Parkhub eingeben.', 'fehler'); return; }
+      if (!/^https?:\/\//.test(srv)) { melde('Bitte die Parkhub-Adresse angeben (beginnt mit http:// oder https://).', 'fehler'); return; }
+      speicherSchreiben('pg-server', srv);
+      $('e-koppeln').disabled = true; $('e-koppeln').textContent = 'Kopple …';
+      $('e-koppel-info').innerHTML = '';
+      pg('geraetKoppeln', srv, c);
+    }
+    window.parkguardGekoppelt = function (json) {
+      var r; try { r = typeof json === 'string' ? JSON.parse(json) : json; } catch (e) { r = { ok: false, fehler: 'Antwort unlesbar' }; }
+      var b = $('e-koppeln'); if (b) { b.disabled = false; b.textContent = 'Koppeln'; }
+      if (r && r.ok) {
+        melde('Gerät gekoppelt' + (r.ma_nr ? ' – MA ' + r.ma_nr : '') + '. Jetzt „Schicht beginnen".', 'ok');
+        statusAktualisieren();
+        history.replaceState(null, '', '#erfassen'); ansicht();
+      } else {
+        var i = $('e-koppel-info'); if (i) i.innerHTML = '<div class="warnung w-rot">' + esc((r && r.fehler) || 'Koppeln fehlgeschlagen') + '</div>';
+      }
+    };
+    $('e-koppeln').onclick = koppeln;
+    if (q.code && server) setTimeout(koppeln, 300);   // aus dem QR-Code: direkt einlösen
     $('e-paket').onclick = paketAktualisieren;
     $('e-test').onclick = function () { try { pf.testdruck(); melde('Testdruck gesendet …', 'ok'); } catch (e) { melde('Testdruck nicht möglich', 'fehler'); } };
     $('e-speichern').onclick = function () {
       var t = $('e-token').value.trim(), u = $('e-url').value.trim();
+      speicherSchreiben('pg-server', u);
       if (!t || !u) { melde('Bitte Schlüssel und Adresse eingeben.', 'fehler'); return; }
       var r = pg('geraetEinrichten', t, u);
       if (r && r.ok) { $('e-token').value = ''; melde('Gerät eingerichtet. Jetzt „Schicht beginnen".', 'ok'); statusAktualisieren(); ansichtEinrichtung(); }
@@ -1015,7 +1049,7 @@
   function ansicht() {
     var h = location.hash || '#erfassen';
     window.PG_erfassung = null;
-    var tab = h.split('/')[0].substr(1);
+    var tab = h.split('/')[0].split('?')[0].substr(1);
     Array.prototype.forEach.call(document.querySelectorAll('.tabs a'), function (a) {
       a.className = (a.dataset.tab === tab || (tab === 'fall' && a.dataset.tab === 'faelle')) ? 'aktiv' : '';
     });

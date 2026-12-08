@@ -54,6 +54,33 @@ class ParkguardBruecke(
         JSONObject()
     }
 
+    /**
+     * Einrichtung per Einmal-Code (aus dem QR-Code in Parkhub oder 6 Ziffern abgetippt).
+     * Die App tauscht den Code bei Parkhub gegen den Geraete-Token und speichert ihn – der Token
+     * gelangt nie in die Seite. Ergebnis asynchron an window.parkguardGekoppelt(json):
+     * {"ok":true,"ma_nr":"1529","bezeichnung":"..."} oder {"ok":false,"fehler":"..."}.
+     */
+    @JavascriptInterface
+    fun geraetKoppeln(server: String, code: String) {
+        thread {
+            val antwort = sicher {
+                val s = server.trim().trimEnd('/')
+                require(s.startsWith("http://") || s.startsWith("https://")) { "Parkhub-Adresse ungueltig" }
+                val c = code.filter { it.isLetterOrDigit() }
+                require(c.length >= 6) { "Code zu kurz" }
+                check(Netz.online(ctx)) { "Kein Netz – zum Koppeln wird Verbindung zu Parkhub gebraucht" }
+                val r = Uebertragung(ctx).koppeln(s, c)
+                val token = r.optString("token")
+                require(token.length >= 16) { "Parkhub hat keinen gueltigen Schluessel geliefert" }
+                db.metaSchreiben("geraete_token", token)
+                db.metaSchreiben("parkhub_url", s)
+                r.optString("ma_nr").takeIf { it.isNotBlank() }?.let { db.metaSchreiben("ma_nr", it) }
+                JSONObject().put("ma_nr", r.optString("ma_nr")).put("bezeichnung", r.optString("bezeichnung"))
+            }
+            nachJs("if(window.parkguardGekoppelt){window.parkguardGekoppelt(${JSONObject.quote(antwort)});}")
+        }
+    }
+
     @JavascriptInterface
     fun eingerichtet(): Boolean =
         !db.metaLesen("geraete_token").isNullOrBlank() && !db.metaLesen("parkhub_url").isNullOrBlank()

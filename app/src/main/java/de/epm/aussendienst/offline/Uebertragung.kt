@@ -36,6 +36,8 @@ object Portal {
     const val PFAD_DRUCKLOGO = "/mobil/drucklogo.png"
     // Live-Buchungspruefung (EasyPark, ParkArea, ...): Parkhub fragt die Anbieter ab, die App nur Parkhub
     const val PFAD_BUCHUNG = "/api/v1/parkguard/buchung"
+    // Einrichtung per Einmal-Code (QR oder 6 Ziffern): Code gegen Geraete-Token tauschen
+    const val PFAD_KOPPELN = "/api/v1/parkguard/koppeln"
 
     /** Wie im Rest der App: dem eigenen Portal-Zertifikat vertrauen, aber NUR fuer den eigenen Host. */
     private val eigenerKontext: SSLContext by lazy {
@@ -240,6 +242,35 @@ class Uebertragung(private val ctx: Context) {
         con.disconnect()
         if (code !in 200..299) throw IllegalStateException("HTTP $code")
         return if (text.isBlank()) "{}" else text
+    }
+
+    /**
+     * Einrichtung per Einmal-Code: tauscht den Code (aus QR-Code oder 6 Ziffern) bei Parkhub gegen den
+     * Geraete-Token. Ohne Token-Header. Antwort z. B. {"token":"...","ma_nr":"1529","bezeichnung":"..."}.
+     */
+    fun koppeln(server: String, code: String): JSONObject {
+        val body = JSONObject()
+            .put("code", code)
+            .put("modell", android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL)
+            .put("android", android.os.Build.VERSION.RELEASE)
+            .toString().toByteArray(Charsets.UTF_8)
+        val con = Portal.oeffne(server.trimEnd('/'), Portal.PFAD_KOPPELN, null)
+        con.connectTimeout = 10_000
+        con.readTimeout = 15_000
+        con.requestMethod = "POST"
+        con.doOutput = true
+        con.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        con.outputStream.use { it.write(body) }
+        val code2 = con.responseCode
+        val text = (if (code2 in 200..299) con.inputStream else con.errorStream)?.bufferedReader()?.readText() ?: ""
+        con.disconnect()
+        val antwort = try { JSONObject(text) } catch (_: Exception) { JSONObject() }
+        if (code2 !in 200..299) {
+            throw IllegalStateException(antwort.optString("fehler").ifBlank {
+                when (code2) { 404 -> "Code unbekannt"; 410 -> "Code abgelaufen oder schon benutzt"; 429 -> "Zu viele Versuche – bitte kurz warten"; else -> "HTTP $code2" }
+            })
+        }
+        return antwort
     }
 
     /** Drucklogo einmal pro Schicht holen und fuer den Offline-Druck speichern (Fehler sind egal). */

@@ -219,3 +219,43 @@ Das Schichtpaket darf **nur** Daten der Objekte enthalten, die dem Mitarbeiter z
 (Springer: alle manuell bestreiften Objekte). Das gilt besonders für `whitelist`, `historie` und
 `buchungen`: keine Einträge fremder Objekte oder Kunden. Die App filtert nicht nach – sie zeigt und
 prüft, was Parkhub liefert.
+
+## 9. Gerät koppeln per Einmal-Code (QR-Code / 6 Ziffern) – Auftrag an Parkhub
+
+Ziel: Kein Abtippen des langen Geräte-Tokens mehr. Das Büro legt in Parkhub unter **Geräte** ein
+Gerät an, Parkhub zeigt einen **QR-Code** und darunter einen **6-stelligen Code**. Das Handy scannt
+den QR-Code mit der normalen Kamera (oder man tippt die 6 Ziffern in Parkguard → Einstellungen ein),
+Parkguard tauscht den Code gegen den Token und ist eingerichtet. Der Token wird nie angezeigt.
+
+**Regeln für den Code (Pflicht):**
+- 6 Ziffern, kryptografisch zufällig, eindeutig unter den gerade gültigen Codes.
+- **Einmalig:** nach erfolgreichem Einlösen sofort ungültig.
+- **15 Minuten gültig** (Wert in Parkhub einstellbar), danach ungültig.
+- **Schutz gegen Durchprobieren:** nach 5 Fehlversuchen von derselben Adresse 15 Minuten Sperre
+  (Antwort 429); zusätzlich wird ein Code nach 10 Fehlversuchen insgesamt ungültig.
+- Kein Netz-Zwang (Koppeln soll auch unterwegs gehen).
+- Jedes Einlösen protokollieren (Zeit, Adresse, Handymodell). In der Geräteliste: „gekoppelt am … mit …“.
+- Neuer Code für ein bestehendes Gerät = neuer Token; der alte Token wird damit ungültig.
+
+**QR-Code-Inhalt:** eine Parkhub-Seite, z. B. `{parkhub}/koppeln/482915`. Die Seite zeigt den Code
+groß an und leitet an die App weiter (automatisch und per Knopf „In Parkguard öffnen“):
+
+```
+intent://einrichten?code=482915&server=<parkhub-adresse url-kodiert>#Intent;scheme=parkguard;package=de.epm.aussendienst;end
+```
+
+(Die App reagiert auf `parkguard://einrichten?code=…&server=…`. Der Umweg über `intent://` ist nötig,
+weil Kamera-Apps eigene Link-Arten nicht immer direkt öffnen.)
+
+**Endpunkt:** `POST /api/v1/parkguard/koppeln` – **ohne** Bearer-Token.
+
+Anfrage: `{"code":"482915","modell":"samsung SM-A525F","android":"14"}`
+
+Antworten:
+- `200 {"token":"<geraete_token>","ma_nr":"1529","bezeichnung":"Testhandy"}`
+- `404 {"fehler":"Code unbekannt"}`
+- `410 {"fehler":"Code abgelaufen oder schon benutzt"}`
+- `429 {"fehler":"Zu viele Versuche – bitte 15 Minuten warten"}`
+
+Außerdem: Die Seite **Geräte** muss im Parkhub-Menü für die Leitung sichtbar sein (bisher nur
+über die direkte Adresse `/geraete` erreichbar).

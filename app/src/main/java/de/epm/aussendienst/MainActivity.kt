@@ -86,6 +86,26 @@ class MainActivity : AppCompatActivity() {
     }
 
     @SuppressLint("SetJavaScriptEnabled")
+    /**
+     * Einrichtungs-Link aus dem QR-Code: parkguard://einrichten?code=123456&server=https://...
+     * Oeffnet die Einrichtungsseite mit vorbelegtem Code; die Seite loest ihn dann ein.
+     */
+    private fun startAdresse(i: Intent?): String {
+        val d = i?.data
+        if (d != null && d.scheme == "parkguard" && d.host == "einrichten") {
+            val code = d.getQueryParameter("code").orEmpty()
+            val server = d.getQueryParameter("server").orEmpty()
+            return START_URL + "#einrichtung?code=" + Uri.encode(code) + "&server=" + Uri.encode(server)
+        }
+        return START_URL
+    }
+
+    override fun onNewIntent(neu: Intent) {
+        super.onNewIntent(neu)
+        setIntent(neu)
+        if (neu.data?.scheme == "parkguard" && ::web.isInitialized) web.loadUrl(startAdresse(neu))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -168,7 +188,7 @@ class MainActivity : AppCompatActivity() {
         })
 
         rechteAnfordern()
-        web.loadUrl(START_URL)
+        web.loadUrl(startAdresse(intent))
     }
 
     private fun rechteAnfordern() {
