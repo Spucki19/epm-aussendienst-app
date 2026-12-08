@@ -63,9 +63,44 @@
   function paketLaden() {
     var r = pg('schichtpaket');
     paket = (r && r.ok && r.paket) ? r.paket : null;
+    adrCache = {};
     return paket;
   }
   function objekte() { return (paket && paket.objekte) || []; }
+  /** Text fuer den Vergleich: klein, ss statt ß, "Straße/Strasse/Str." einheitlich, ohne Satzzeichen. */
+  function normText(s) {
+    return String(s || '').toLowerCase().replace(/ß/g, 'ss').replace(/[äöü]/g, function (c) { return { 'ä': 'ae', 'ö': 'oe', 'ü': 'ue' }[c]; })
+      .replace(/stra?sse\b|str\b\.?/g, 'str').replace(/[.,;:()\/-]/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+  /** Trifft die Eingabe den Anfang eines Wortes (oder das Ganze)? "dro" -> "Drontheimer Str 2". */
+  function wortAnfang(text, q) {
+    if (!q) return true;
+    if (text.indexOf(q) === 0) return true;
+    return (' ' + text).indexOf(' ' + q) >= 0;
+  }
+  /** Stadt und Strasse eines Objekts: aus Feldern ort/strasse, sonst aus "Strasse Nr, PLZ Ort". */
+  var adrCache = {};
+  function adrTeile(o) {
+    var k = String(o.kba);
+    if (adrCache[k]) return adrCache[k];
+    var adr = String(o.adresse || '').trim(), strasse = o.strasse || '', ort = o.ort || '', m;
+    if (!ort || !strasse) {
+      m = adr.match(/^(.*?)[,\s]+(\d{5})\s+(.+)$/);
+      if (m) { strasse = strasse || m[1].replace(/,\s*$/, '').trim(); ort = ort || m[3].trim(); }
+      else if (adr.indexOf(',') > 0) {
+        var t = adr.split(',');
+        ort = ort || t[t.length - 1].replace(/\d{5}/, '').trim();
+        strasse = strasse || t.slice(0, -1).join(',').trim();
+      } else strasse = strasse || adr;
+    }
+    ort = ort.replace(/^\d{5}\s*/, '').trim() || 'Ohne Ort';
+    return (adrCache[k] = { ort: ort, strasse: strasse || o.name || ('Objekt ' + k) });
+  }
+  function staedte() {
+    var s = {};
+    objekte().forEach(function (o) { s[adrTeile(o).ort] = 1; });
+    return Object.keys(s).sort(function (a, b) { return a.localeCompare(b, 'de'); });
+  }
   function katalog() { return (paket && paket.katalog) || []; }
   function objektZu(kba) { return objekte().filter(function (o) { return String(o.kba) === String(kba); })[0] || null; }
   function tatbestandZu(code) { return katalog().filter(function (t) { return String(t.code) === String(code); })[0] || null; }
@@ -334,8 +369,11 @@
       + '<h1>' + (bestehend ? (korrektur ? 'Neuerfassung (Korrektur)' : 'Fall bearbeiten') : 'Fall aufnehmen') + '</h1>'
       + korrInfo
       + '<form class="form-mob" id="f" autocomplete="off">'
-      + '<label>Objekt</label>'
-      + '<input id="obj-such" type="search" placeholder="KBA-Nummer, Name oder Straße">'
+      + '<label>Stadt</label>'
+      + '<input id="obj-stadt" type="search" placeholder="Stadt wählen">'
+      + '<div class="auswahl" id="stadt-liste"></div>'
+      + '<label>Straße</label>'
+      + '<input id="obj-such" type="search" placeholder="Straße – ab dem ersten Buchstaben">'
       + '<div class="auswahl" id="obj-liste"></div>'
       + '<div id="obj-gewaehlt"></div>'
       + '<div id="obj-lage"></div>'
@@ -392,9 +430,11 @@
     // ---------- Objekt
     function objektSetzen(o, auto) {
       gewObjekt = o;
-      $('obj-such').value = '';
+      $('obj-such').value = o ? adrTeile(o).strasse : '';
       $('obj-liste').style.display = 'none';
-      $('obj-gewaehlt').innerHTML = o ? '<div class="gewaehlt">✓ ' + esc(o.kba) + ' · ' + esc(o.name || '') + (o.adresse ? '<br><small style="font-weight:400">' + esc(o.adresse) + '</small>' : '')
+      if (o) { $('obj-stadt').value = adrTeile(o).ort; speicherSchreiben('pg-stadt', adrTeile(o).ort); }
+      $('obj-gewaehlt').innerHTML = o ? '<div class="gewaehlt">✓ ' + esc(adrTeile(o).strasse) + (o.name ? ' · ' + esc(o.name) : '')
+        + '<br><small style="font-weight:400">' + esc(adrTeile(o).ort) + ' · Objekt ' + esc(o.kba) + '</small>'
         + (auto ? '<br><small style="font-weight:400">automatisch nach Standort gewählt</small>' : '') + '</div>' : '';
       if (o) {
         speicherSchreiben('pg-objekt', String(o.kba));
@@ -411,26 +451,69 @@
       el.innerHTML = l.drin ? '<div class="hinweis" style="color:var(--gruen)">📍 im Objektbereich (' + l.meter + ' m)</div>'
         : '<div class="warnung w-gelb">📍 Du bist ' + l.meter + ' m vom Objekt entfernt (Bereich ' + l.radius + ' m). Richtiges Objekt?</div>';
     }
-    function objektListe() {
-      var q = $('obj-such').value.trim().toLowerCase(), box = $('obj-liste');
-      var liste = objekte().slice();
-      if (pos) liste.sort(function (a, b) {
-        var la = lageZu(a), lb = lageZu(b);
-        return (la ? la.meter : 1e9) - (lb ? lb.meter : 1e9);
-      });
-      if (q) liste = liste.filter(function (o) { return (o.kba + ' ' + (o.name || '') + ' ' + (o.adresse || '')).toLowerCase().indexOf(q) >= 0; });
+    // Stadt
+    function stadtListe() {
+      var q = normText($('obj-stadt').value), box = $('stadt-liste');
+      var namen = staedte();
+      if (pos) {   // naechstgelegene Stadt zuerst
+        var abst = {};
+        objekte().forEach(function (o) { var l = lageZu(o), s = adrTeile(o).ort; if (l && (abst[s] == null || l.meter < abst[s])) abst[s] = l.meter; });
+        namen.sort(function (a, b) { return (abst[a] != null ? abst[a] : 1e12) - (abst[b] != null ? abst[b] : 1e12) || a.localeCompare(b, 'de'); });
+      }
+      if (q) namen = namen.filter(function (s) { return wortAnfang(normText(s), q); });
       box.innerHTML = '';
-      liste.slice(0, 40).forEach(function (o) {
+      namen.forEach(function (s) {
+        var row = document.createElement('div'), n = objekte().filter(function (o) { return adrTeile(o).ort === s; }).length;
+        row.innerHTML = '<b>' + esc(s) + '</b><small>' + n + (n === 1 ? ' Objekt' : ' Objekte') + '</small>';
+        row.onmousedown = function (ev) { ev.preventDefault(); };
+        row.onclick = function () { stadtSetzen(s); };
+        box.appendChild(row);
+      });
+      if (!namen.length) box.innerHTML = '<div class="leer">Keine Stadt gefunden</div>';
+      box.style.display = 'block';
+    }
+    function stadtSetzen(s) {
+      $('obj-stadt').value = s; $('stadt-liste').style.display = 'none';
+      speicherSchreiben('pg-stadt', s);
+      if (gewObjekt && adrTeile(gewObjekt).ort !== s) objektSetzen(null);
+      $('obj-such').value = '';
+      $('obj-such').focus();
+    }
+    // Strasse (nur Objekte der gewaehlten Stadt)
+    function objektListe() {
+      var stadt = $('obj-stadt').value.trim(), q = normText($('obj-such').value), box = $('obj-liste');
+      if (!stadt || staedte().indexOf(stadt) < 0) {
+        box.innerHTML = '<div class="leer">Bitte zuerst die Stadt wählen</div>'; box.style.display = 'block'; return;
+      }
+      var liste = objekte().filter(function (o) { return adrTeile(o).ort === stadt; });
+      if (q) liste = liste.filter(function (o) {
+        var t = adrTeile(o);
+        return wortAnfang(normText(t.strasse), q) || wortAnfang(normText(o.name || ''), q) || String(o.kba).indexOf(q) === 0;
+      });
+      liste.sort(function (a, b) {
+        var la = lageZu(a), lb = lageZu(b);
+        if (la && lb && (la.drin || lb.drin)) return la.meter - lb.meter;
+        return adrTeile(a).strasse.localeCompare(adrTeile(b).strasse, 'de');
+      });
+      box.innerHTML = '';
+      liste.forEach(function (o) {
         var row = document.createElement('div'), l = lageZu(o);
-        row.innerHTML = '<b>' + esc(o.kba) + '</b> · ' + esc(o.name || '') + '<small>' + esc(o.adresse || '') + (l ? ' · ' + l.meter + ' m' : '') + '</small>';
+        row.innerHTML = '<b>' + esc(adrTeile(o).strasse) + '</b>' + (o.name ? ' · ' + esc(o.name) : '')
+          + '<small>Objekt ' + esc(o.kba) + (l ? ' · ' + l.meter + ' m' : '') + '</small>';
+        row.onmousedown = function (ev) { ev.preventDefault(); };
         row.onclick = function () { objektSetzen(o); };
         box.appendChild(row);
       });
-      if (!liste.length) box.innerHTML = '<div class="leer">Kein Objekt gefunden</div>';
+      if (!liste.length) box.innerHTML = '<div class="leer">Keine passende Straße in ' + esc(stadt) + '</div>';
       box.style.display = 'block';
     }
-    $('obj-such').addEventListener('input', objektListe);
-    $('obj-such').addEventListener('focus', objektListe);
+    $('obj-stadt').addEventListener('input', stadtListe);
+    $('obj-stadt').addEventListener('focus', function () { $('obj-stadt').select(); stadtListe(); });
+    $('obj-stadt').addEventListener('blur', function () { setTimeout(function () { $('stadt-liste').style.display = 'none'; }, 150); });
+    $('obj-such').addEventListener('input', function () { if (gewObjekt) { gewObjekt = null; $('obj-gewaehlt').innerHTML = ''; lageZeigen(); pruefen(); } objektListe(); });
+    $('obj-such').addEventListener('focus', function () { $('obj-such').select(); objektListe(); });
+    $('obj-such').addEventListener('blur', function () { setTimeout(function () { $('obj-liste').style.display = 'none'; }, 150); });
+    if (speicherLesen('pg-stadt') && staedte().indexOf(speicherLesen('pg-stadt')) >= 0) $('obj-stadt').value = speicherLesen('pg-stadt');
 
     // ---------- Tatbestand
     function tbSetzen(t) {

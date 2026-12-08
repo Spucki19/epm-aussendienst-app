@@ -33,6 +33,8 @@ Antwort (Beispiel):
 }
 ```
 
+- `objekte[].ort` und `objekte[].strasse` (empfohlen): Die App wählt Objekte über Stadt → Straße.
+  Fehlen die Felder, zerlegt sie `adresse` ("Straße Nr, PLZ Ort" oder "Straße Nr, Ort").
 - `objekte[].gps` darf `null` sein (Koordinaten werden in Parkhub nachgepflegt) – die App
   prüft den GPS-Radius nur, wenn er gesetzt ist. `bundesland` Standard `MV`.
 - `modus`: `fest` = nur zugewiesene Objekte, `springer` = alle manuell bestreiften Objekte.
