@@ -212,3 +212,10 @@ ein paar Sekunden; ohne Antwort wird ohne Hinweis weitergearbeitet.
 
 Bei einem Treffer zeigt die App „Gültige …-Buchung zur Tatzeit – in der Regel KEIN Ticket" und fragt
 vor dem Druck nach. Der nachträgliche Abgleich in Parkhub (Abschnitt 2) bleibt die letzte Sicherung.
+
+## 8. Prüfpunkt Mandantentrennung (Pflicht für Parkhub)
+
+Das Schichtpaket darf **nur** Daten der Objekte enthalten, die dem Mitarbeiter zugewiesen sind
+(Springer: alle manuell bestreiften Objekte). Das gilt besonders für `whitelist`, `historie` und
+`buchungen`: keine Einträge fremder Objekte oder Kunden. Die App filtert nicht nach – sie zeigt und
+prüft, was Parkhub liefert.
