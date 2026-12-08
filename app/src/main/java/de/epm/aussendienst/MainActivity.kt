@@ -233,7 +233,9 @@ class MainActivity : AppCompatActivity() {
         fun verfuegbar(): Boolean = true
 
         @JavascriptInterface
-        fun version(): String = "1.2"
+        fun version(): String = try {
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "?"
+        } catch (_: Exception) { "?" }
 
         @JavascriptInterface
         fun drucke(json: String) {
