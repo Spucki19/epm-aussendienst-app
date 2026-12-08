@@ -191,7 +191,7 @@
       return;
     }
     if (!confirm('Schicht jetzt beginnen?\n\nDafür braucht das Handy einmal Netz (am besten WLAN): offene Fälle werden übertragen und das Schichtpaket geladen.')) return;
-    var btn = $('schicht-btn'); if (btn) { btn.disabled = true; btn.textContent = 'Lade Schichtpaket …'; }
+    var btn = $('schicht-btn'); if (btn) { btn.disabled = true; btn.textContent = 'Schicht wird gestartet …'; }
     pg('schichtBeginnen');
   }
 
@@ -201,7 +201,7 @@
     var btn = $('schicht-btn'); if (btn) btn.disabled = false;
     if (r && r.ok) {
       paketLaden();
-      melde(r.nur_paket ? 'Daten geladen.' : 'Schicht begonnen – Paket geladen (MA ' + r.ma_nr + ').', 'ok');
+      melde(r.nur_paket ? 'Daten geladen.' : r.offline ? 'Schicht begonnen (ohne Netz, mit den gespeicherten Daten).' : 'Schicht begonnen – Paket geladen (MA ' + r.ma_nr + ').', 'ok');
     } else {
       var t = (r && r.fehler) || 'unbekannter Fehler';
       melde('Schichtpaket nicht geladen: ' + t + (paket ? ' – Erfassung läuft mit dem gespeicherten Paket weiter.' : ''), 'fehler');

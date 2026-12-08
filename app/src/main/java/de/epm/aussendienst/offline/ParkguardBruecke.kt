@@ -94,11 +94,24 @@ class ParkguardBruecke(
     fun schichtBeginnen() {
         thread {
             val antwort = sicher {
-                Uebertragung(ctx).lauf()                     // erst alles Offene loswerden
-                JSONObject(Uebertragung(ctx).schichtpaketHolen("schichtbeginn"))
-                if (db.metaLesen("schicht_aktiv") != "1") db.metaSchreiben("schicht_start", System.currentTimeMillis().toString())
+                // Mit Netz: Offenes uebertragen und frisches Paket holen.
+                // Ohne Netz (MA hat zu Hause Daten geladen, beginnt am Platz): Schicht startet mit dem
+                // gespeicherten Paket, solange es noch offline-bereit ist (24 h).
+                var offline = false
+                try {
+                    Uebertragung(ctx).lauf()
+                    JSONObject(Uebertragung(ctx).schichtpaketHolen("schichtbeginn"))
+                } catch (e: Exception) {
+                    if (paket.lesen() == null || !erfassungErlaubt())
+                        throw IllegalStateException("Kein Netz und keine aktuellen Daten auf dem Gerät – bitte einmal mit Netz „Daten laden“")
+                    offline = true
+                }
+                if (db.metaLesen("schicht_aktiv") != "1") {
+                    db.metaSchreiben("schicht_start", System.currentTimeMillis().toString())
+                    db.metaSchreiben("schicht_start_offline", if (offline) "1" else "0")
+                }
                 db.metaSchreiben("schicht_aktiv", "1")
-                JSONObject().put("ma_nr", maNr())
+                JSONObject().put("ma_nr", maNr()).put("offline", offline)
             }
             nachJs("if(window.parkguardSchichtpaket){window.parkguardSchichtpaket(${JSONObject.quote(antwort)});}")
         }
