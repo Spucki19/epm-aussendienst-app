@@ -42,7 +42,13 @@ jobs:
           fi
 
       - name: Debug-APK bauen
-        run: gradle assembleDebug --no-daemon
+        run: gradle assembleDebug --no-daemon --no-build-cache --rerun-tasks
+
+      - name: Signatur pruefen (Fingerabdruck muss bei jedem Build gleich sein)
+        run: |
+          AS=$(ls -d $ANDROID_HOME/build-tools/*/ | sort -V | tail -1)apksigner
+          "$AS" verify --print-certs app/build/outputs/apk/debug/app-debug.apk | grep -i "SHA-256\|DN"
+          keytool -list -v -keystore ~/.android/debug.keystore -storepass android 2>&1 | grep -i "SHA256\|Alias" || true
 
       - name: APK als Artifact ablegen
         uses: actions/upload-artifact@v4
