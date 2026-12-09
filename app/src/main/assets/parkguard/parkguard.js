@@ -527,8 +527,8 @@
       if (!gewObjekt.gps) { el.innerHTML = '<div class="hinweis">Für dieses Objekt ist kein GPS-Bereich hinterlegt – keine Standortprüfung.</div>'; return; }
       var l = lageZu(gewObjekt);
       if (!l) { el.innerHTML = '<div class="hinweis">Standort wird ermittelt …</div>'; return; }
-      el.innerHTML = l.drin ? '<div class="hinweis" style="color:var(--gruen)">📍 im Objektbereich (' + l.meter + ' m)</div>'
-        : '<div class="warnung w-gelb">📍 Du bist ' + l.meter + ' m vom Objekt entfernt (Bereich ' + l.radius + ' m). Richtiges Objekt?</div>';
+      el.innerHTML = l.drin ? '<div class="hinweis" style="color:var(--gruen)">📍 im Objektbereich (' + entf(l.meter) + ')</div>'
+        : '<div class="warnung w-gelb">📍 Du bist ' + entf(l.meter) + ' vom Objekt entfernt (Bereich ' + l.radius + ' m). Richtiges Objekt?</div>';
     }
     gewStadt = speicherLesen('pg-stadt');
 
