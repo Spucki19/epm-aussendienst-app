@@ -66,6 +66,8 @@
     adrCache = {};
     return paket;
   }
+  /** Entfernung lesbar: bis 999 m in Metern, darueber in km. */
+  function entf(m) { return m < 1000 ? m + ' m' : (m < 10000 ? (m / 1000).toFixed(1).replace('.', ',') : Math.round(m / 1000)) + ' km'; }
   function objekte() { return (paket && paket.objekte) || []; }
   /** Text fuer den Vergleich: klein, ss statt ß, "Straße/Strasse/Str." einheitlich, ohne Satzzeichen. */
   function normText(s) {
@@ -513,7 +515,7 @@
       liste.forEach(function (o) {
         var row = document.createElement('div'), l = lageZu(o);
         row.innerHTML = '<b>' + esc(adrTeile(o).strasse) + '</b>' + (o.name ? ' · ' + esc(o.name) : '')
-          + '<small>Objekt ' + esc(o.kba) + (l ? ' · ' + l.meter + ' m' : '') + '</small>';
+          + '<small>Objekt ' + esc(o.kba) + (l ? ' · ' + entf(l.meter) : '') + '</small>';
         row.onclick = function () { objektSetzen(o); box.style.display = 'none'; };
         box.appendChild(row);
       });
@@ -808,7 +810,7 @@
       var fehlt = pflichtPruefen();
       if (fehlt.length) { melde('Es fehlt: ' + fehlt.join(', '), 'fehler'); return; }
       var l = lageZu(gewObjekt);
-      if (l && !l.drin && !confirm('Du bist ' + l.meter + ' m vom Objekt ' + gewObjekt.kba + ' entfernt (Bereich ' + l.radius + ' m).\nTrotzdem für dieses Objekt drucken?')) return;
+      if (l && !l.drin && !confirm('Du bist ' + entf(l.meter) + ' vom Objekt ' + gewObjekt.kba + ' entfernt (Bereich ' + l.radius + ' m).\nTrotzdem für dieses Objekt drucken?')) return;
       if ($('kz-warnungen').querySelector('.w-rot') && /Whitelist/.test($('kz-warnungen').textContent)
         && !confirm('Das Kennzeichen steht auf der Whitelist. Wirklich ein Ticket drucken?')) return;
       if ($('buchung-warnung').textContent && !confirm('Für das Kennzeichen gibt es eine gültige Buchung. Wirklich ein Ticket drucken?')) return;
