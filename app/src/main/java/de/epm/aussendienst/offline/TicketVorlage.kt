@@ -64,7 +64,11 @@ object TicketVorlage {
             """<div class="feld gross"><div class="k">Vertragsstrafe</div><div class="v">${"%.2f".format(Locale.GERMANY, it)} &euro;</div></div>"""
         } ?: ""
 
-        val giroBlock = if (ibanRoh.isNotEmpty() && betrag != null) {
+        // Testgelaende: deutlich als Test kennzeichnen, kein GiroCode
+        val test = d.optBoolean("testfall", false)
+        val testBanner = if (test) """<div style="border:3px solid #000;padding:6px;margin:4px 0;text-align:center;font-weight:900;font-size:22px">TESTFALL<br><span style="font-size:14px">Nicht gültig – bitte nicht zahlen</span></div>""" else ""
+
+        val giroBlock = if (!test && ibanRoh.isNotEmpty() && betrag != null) {
             val svg = qrSvg(epcNutzlast(zahlung.optString("kontoinhaber", ""), ibanRoh, zahlung.optString("bic", ""), betrag!!, zahlnummer))
             """<hr class="hr"><div class="giro"><div class="txt">Zahlung bequem mit GiroCode:<br>Scannen Sie den Code mit Ihrer Banking-App.</div>$svg<div class="cap">&mdash; Zahlen mit GiroCode &mdash;</div></div>"""
         } else ""
@@ -76,7 +80,7 @@ object TicketVorlage {
 
         val vorlage = ctx.assets.open("ticket/thermo.html").bufferedReader(Charsets.UTF_8).use { it.readText() }
         val werte = mapOf(
-            "LOGO" to logo,
+            "LOGO" to logo + testBanner,
             "TATZEIT" to esc(tatzeit(d.optString("tatzeit", ""))),
             "TATORT" to esc(d.optString("tatort", "").ifBlank { "–" }),
             "KENNZEICHEN" to kennzeichen,

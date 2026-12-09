@@ -68,6 +68,8 @@
   }
   /** Entfernung lesbar: bis 999 m in Metern, darueber in km. */
   function entf(m) { return m < 1000 ? m + ' m' : (m < 10000 ? (m / 1000).toFixed(1).replace('.', ',') : Math.round(m / 1000)) + ' km'; }
+  /** Testgelaende: in Parkhub als Testobjekt markiert – dort geht Erfassen ueberall, Faelle sind Testfaelle. */
+  function testObjekt(o) { return !!(o && o.testobjekt === true); }
   function objekte() { return (paket && paket.objekte) || []; }
   /** Text fuer den Vergleich: klein, ss statt ß, "Straße/Strasse/Str." einheitlich, ohne Satzzeichen. */
   function normText(s) {
@@ -116,9 +118,9 @@
   }
   /** Lage zum Objekt: null = keine Pruefung moeglich (kein GPS am Objekt oder kein Standort). */
   function lageZu(o) {
-    if (!o || !o.gps || o.gps.lat == null || o.gps.lon == null || !pos) return null;
+    if (!o || !o.gps || o.gps.lat == null || o.gps.lon == null || !pos || Date.now() - pos.zeit > 120000) return null;
     var m = abstandM(pos.lat, pos.lon, o.gps.lat, o.gps.lon), radius = o.gps.radius_m || 150;
-    return { meter: m, radius: radius, drin: m <= radius };
+    return { meter: m, radius: radius, drin: m - Math.min(pos.genau || 0, 100) <= radius };
   }
   function gpsStarten() {
     if (!navigator.geolocation) return;
@@ -427,11 +429,12 @@
     // ---------- Objekt
     // Objektwahl in Schritten: Stadt antippen -> Strasse antippen (Liste sofort da, Tippen filtert)
     var gewStadt = null;
+    var gewWahlArt = null;
     function objektSetzen(o, auto) {
-      gewObjekt = o;
+      gewObjekt = o; gewWahlArt = o ? (auto ? 'gps' : 'manuell') : null;
       if (o) { gewStadt = adrTeile(o).ort; speicherSchreiben('pg-stadt', gewStadt); }
       $('obj-gewaehlt').innerHTML = o ? '<div class="gewaehlt">✓ ' + esc(adrTeile(o).strasse) + (o.name ? ' · ' + esc(o.name) : '')
-        + '<br><small style="font-weight:400">' + esc(adrTeile(o).ort) + ' · Objekt ' + esc(o.kba) + '</small>'
+        + '<br><small style="font-weight:400">' + esc(adrTeile(o).ort) + ' · Objekt ' + esc(o.kba) + (testObjekt(o) ? ' · TESTGELÄNDE' : '') + '</small>'
         + (auto ? '<br><small style="font-weight:400">automatisch nach Standort gewählt</small>' : '') + '</div>' : '';
       if (o) {
         speicherSchreiben('pg-objekt', String(o.kba));
@@ -526,9 +529,10 @@
       if (!gewObjekt) { el.innerHTML = ''; return; }
       if (!gewObjekt.gps) { el.innerHTML = '<div class="hinweis">Für dieses Objekt ist kein GPS-Bereich hinterlegt – keine Standortprüfung.</div>'; return; }
       var l = lageZu(gewObjekt);
-      if (!l) { el.innerHTML = '<div class="hinweis">Standort wird ermittelt …</div>'; return; }
+      if (!l) { el.innerHTML = '<div class="hinweis">Standort wird ermittelt … (GPS muss eingeschaltet sein)</div>'; return; }
       el.innerHTML = l.drin ? '<div class="hinweis" style="color:var(--gruen)">📍 im Objektbereich (' + entf(l.meter) + ')</div>'
-        : '<div class="warnung w-gelb">📍 Du bist ' + entf(l.meter) + ' vom Objekt entfernt (Bereich ' + l.radius + ' m). Richtiges Objekt?</div>';
+        : testObjekt(gewObjekt) ? '<div class="warnung w-gelb">📍 Testgelände: Du bist ' + entf(l.meter) + ' entfernt – Erfassen trotzdem möglich, der Fall ist ein Testfall.</div>'
+        : '<div class="warnung w-rot">📍 Du bist ' + entf(l.meter) + ' vom Objekt entfernt (Bereich ' + l.radius + ' m). Erfassen nur vor Ort möglich.</div>';
     }
     gewStadt = speicherLesen('pg-stadt');
 
@@ -725,6 +729,11 @@
       if (!nurEntwurf) {
         x.lat = pos ? pos.lat : null; x.lon = pos ? pos.lon : null; x.gps_genauigkeit_m = pos ? pos.genau : null;
         x.gps_abstand_m = l ? l.meter : null; x.gps_im_bereich = l ? l.drin : null;
+        x.entfernung_m = l ? l.meter : null;
+        x.standort = pos ? { lat: pos.lat, lon: pos.lon, genauigkeit_m: pos.genau } : null;
+        x.objekt_wahl = gewWahlArt === 'gps' ? 'gps_bestaetigt' : (gewWahlArt || (d && d.objekt_wahl) || 'manuell');
+        x.objekt_ohne_gps = o ? !o.gps : null;
+        if (testObjekt(o)) x.testfall = true;
         x.geraet = (navigator.userAgent || '').slice(0, 120);
         if (d) { // Felder aus dem bestehenden Fall erhalten, die das Formular nicht kennt
           Object.keys(d).forEach(function (k) { if (!(k in x)) x[k] = d[k]; });
@@ -803,14 +812,23 @@
       }
       return false;
     }
+    /** Erfassen nur vor Ort: Objekt mit GPS-Bereich -> Standort muss bekannt und im Bereich sein (ausser Testmodus). */
+    function standortSperre() {
+      if (bestehend || !gewObjekt || testObjekt(gewObjekt) || !gewObjekt.gps) return false;
+      var l = lageZu(gewObjekt);
+      if (!l) { melde('Kein GPS-Standort – Erfassen nur vor Ort möglich. Bitte GPS einschalten und kurz warten.', 'fehler'); return true; }
+      if (!l.drin) { melde('Du bist ' + entf(l.meter) + ' vom Objekt entfernt – Erfassen nur vor Ort möglich.', 'fehler'); return true; }
+      return false;
+    }
 
     $('f').addEventListener('submit', function (ev) {
       ev.preventDefault();
       if (sperrePruefen()) return;
+      if (standortSperre()) return;
       var fehlt = pflichtPruefen();
       if (fehlt.length) { melde('Es fehlt: ' + fehlt.join(', '), 'fehler'); return; }
       var l = lageZu(gewObjekt);
-      if (l && !l.drin && !confirm('Du bist ' + entf(l.meter) + ' vom Objekt ' + gewObjekt.kba + ' entfernt (Bereich ' + l.radius + ' m).\nTrotzdem für dieses Objekt drucken?')) return;
+
       if ($('kz-warnungen').querySelector('.w-rot') && /Whitelist/.test($('kz-warnungen').textContent)
         && !confirm('Das Kennzeichen steht auf der Whitelist. Wirklich ein Ticket drucken?')) return;
       if ($('buchung-warnung').textContent && !confirm('Für das Kennzeichen gibt es eine gültige Buchung. Wirklich ein Ticket drucken?')) return;
@@ -828,6 +846,7 @@
 
     $('btn-weg').onclick = function () {
       if (sperrePruefen()) return;
+      if (standortSperre()) return;
       var fehlt = pflichtPruefen();
       if (fehlt.length) { melde('Es fehlt: ' + fehlt.join(', '), 'fehler'); return; }
       sichern().then(function (id) {
