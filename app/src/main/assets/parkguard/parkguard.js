@@ -438,7 +438,12 @@
         + (auto ? '<br><small style="font-weight:400">automatisch nach Standort gewählt</small>' : '') + '</div>' : '';
       if (o) {
         speicherSchreiben('pg-objekt', String(o.kba));
-        var t = $('tatort'); if (!t.value || t.dataset.auto === '1') { t.value = o.adresse || ''; t.dataset.auto = '1'; }
+        var t = $('tatort');
+        if (!t.value || t.dataset.auto === '1') {
+          var at = adrTeile(o);
+          t.value = (o.adresse || '').trim() || [at.strasse, at.ort === 'Ohne Ort' ? '' : at.ort].filter(Boolean).join(', ');
+          t.dataset.auto = '1';
+        }
       }
       wahlZeigen(); lageZeigen(); pruefen(); entwurfMerken();
     }
@@ -779,6 +784,7 @@
       if (!gewObjekt) f.push('Objekt');
       if (!gewTb) f.push('Tatbestand');
       var kz = kzBuild(); if (!kz || kz.length < 4) f.push('Kennzeichen');
+      if (!$('tatort').value.trim()) f.push('Tatort');
       if (!hatArt('kennzeichen')) f.push('Foto Kennzeichen');
       if (!hatArt('gesamt')) f.push('Foto Gesamtansicht');
       return f;
