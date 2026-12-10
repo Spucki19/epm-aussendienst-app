@@ -69,6 +69,13 @@
   /** Entfernung lesbar: bis 999 m in Metern, darueber in km. */
   function entf(m) { return m < 1000 ? m + ' m' : (m < 10000 ? (m / 1000).toFixed(1).replace('.', ',') : Math.round(m / 1000)) + ' km'; }
   /** Testgelaende: in Parkhub als Testobjekt markiert – dort geht Erfassen ueberall, Faelle sind Testfaelle. */
+  /** Tatort fuer Ticket und Fall: Adresse des Objekts (sonst Strasse, Ort) + optionale genauere Angabe. */
+  function tatortVon(o, zusatz) {
+    if (!o) return '';
+    var at = adrTeile(o);
+    var basis = String(o.adresse || '').trim() || [at.strasse, at.ort === 'Ohne Ort' ? '' : at.ort].filter(Boolean).join(', ');
+    return basis ? basis + (zusatz ? ', ' + zusatz : '') : '';
+  }
   function testObjekt(o) { return !!(o && o.testobjekt === true); }
   function objekte() { return (paket && paket.objekte) || []; }
   /** Text fuer den Vergleich: klein, ss statt ß, "Straße/Strasse/Str." einheitlich, ohne Satzzeichen. */
@@ -406,8 +413,8 @@
       + ['PKW', 'LKW', 'Krad', 'Transporter', 'Anhänger', 'Sonstiges'].map(function (x) { return '<option>' + x + '</option>'; }).join('')
       + '</select></div><div><label>Tatzeit</label><input type="datetime-local" id="tatzeit"></div></div>'
 
-      + '<label>Tatort (Straße / Hausnr. / Ort)</label>'
-      + '<input id="tatort" placeholder="wird aus dem Objekt übernommen">'
+      + '<label>Genauere Ortsangabe <small>(optional)</small></label>'
+      + '<input id="tatort" placeholder="z. B. hinterer Parkplatz, Behindertenparkplatz">'
 
       + '<label>Fotos</label><div class="foto-slots">' + slotsHtml + '</div>'
 
@@ -438,12 +445,7 @@
         + (auto ? '<br><small style="font-weight:400">automatisch nach Standort gewählt</small>' : '') + '</div>' : '';
       if (o) {
         speicherSchreiben('pg-objekt', String(o.kba));
-        var t = $('tatort');
-        if (!t.value || t.dataset.auto === '1') {
-          var at = adrTeile(o);
-          t.value = (o.adresse || '').trim() || [at.strasse, at.ort === 'Ohne Ort' ? '' : at.ort].filter(Boolean).join(', ');
-          t.dataset.auto = '1';
-        }
+
       }
       wahlZeigen(); lageZeigen(); pruefen(); entwurfMerken();
     }
@@ -717,7 +719,7 @@
     }
     ['fahrzeug', 'tatzeit', 'tatort', 'notiz', 'kz-art'].forEach(function (id) {
       $(id).addEventListener('change', entwurfMerken);
-      $(id).addEventListener('input', function () { if (id === 'tatort') this.dataset.auto = '0'; entwurfMerken(); });
+      $(id).addEventListener('input', entwurfMerken);
     });
 
     function daten(nurEntwurf) {
@@ -729,7 +731,7 @@
         kz_ort: $('kz-ort').value, kz_bu: $('kz-bu').value, kz_za: $('kz-za').value, kz_suffix: $('kz-suffix').value,
         land: ($('kz-land').value || 'D').toUpperCase(), kennzeichen_art: $('kz-art').value,
         fahrzeug: $('fahrzeug').value, tatzeit: $('tatzeit').value || jetztLokal(),
-        tatort: $('tatort').value.trim(), notiz: $('notiz').value.trim(),
+        tatort: tatortVon(o, $('tatort').value.trim()), tatort_zusatz: $('tatort').value.trim(), notiz: $('notiz').value.trim(),
         tatbestand: t ? String(t.code) : '', tatbestand_text: t ? t.text : '', betrag: t && t.betrag != null ? t.betrag : null
       };
       if (!nurEntwurf) {
@@ -760,7 +762,7 @@
     $('notiz').value = v.notiz || '';
     var ob = objektZu(v.kba || (!bestehend ? letztesObjekt : null));
     if (ob) objektSetzen(ob); else wahlZeigen();
-    if (v.tatort) { $('tatort').value = v.tatort; $('tatort').dataset.auto = '0'; }
+    $('tatort').value = v.tatort_zusatz || '';
     if (v.tatbestand) tbSetzen(tatbestandZu(v.tatbestand) || { code: v.tatbestand, text: v.tatbestand_text || '', betrag: v.betrag });
     fotosZeigen(); pruefen();
 
@@ -784,7 +786,7 @@
       if (!gewObjekt) f.push('Objekt');
       if (!gewTb) f.push('Tatbestand');
       var kz = kzBuild(); if (!kz || kz.length < 4) f.push('Kennzeichen');
-      if (!$('tatort').value.trim()) f.push('Tatort');
+      if (gewObjekt && !tatortVon(gewObjekt, '')) f.push('Tatort (Objekt ohne Adresse – bitte Büro informieren)');
       if (!hatArt('kennzeichen')) f.push('Foto Kennzeichen');
       if (!hatArt('gesamt')) f.push('Foto Gesamtansicht');
       return f;
