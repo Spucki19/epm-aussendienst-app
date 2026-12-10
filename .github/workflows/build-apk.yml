@@ -10,6 +10,9 @@ env:
   PORTAL_BRANCHES: "main offline-seiten"
   PORTAL_URL: "https://parkflow.parkarea-solutions.de:18443"
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -79,3 +82,16 @@ jobs:
             "$PORTAL_URL/tablet/app-upload"
           echo
           echo "Hochgeladen: $VERSION"
+
+      - name: Test-Vorabversion auf GitHub (nur Zweig design-v3, nicht Portal)
+        if: github.ref_name == 'design-v3'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$FESTER_SCHLUESSEL" != "1" ]; then echo "::error::Ohne festen Schluessel keine Testversion."; exit 1; fi
+          cp app/build/outputs/apk/debug/app-debug.apk ParkGuard-Test.apk
+          gh release delete test-design --yes --cleanup-tag 2>/dev/null || true
+          gh release create test-design ParkGuard-Test.apk --prerelease --target "$GITHUB_SHA" \
+            --title "ParkGuard Testversion (Design V4) – Build $GITHUB_RUN_NUMBER" \
+            --notes "Nur zum Gerätetest. Nicht produktiv. Wird nach dem Test gelöscht."
+          echo "Download: https://github.com/$GITHUB_REPOSITORY/releases/download/test-design/ParkGuard-Test.apk"
