@@ -485,7 +485,8 @@
       box.innerHTML = '';
       namen.forEach(function (s) {
         var row = document.createElement('div'), n = objekte().filter(function (o) { return adrTeile(o).ort === s; }).length;
-        row.innerHTML = '<b>' + esc(s) + '</b><small>' + n + (n === 1 ? ' Objekt' : ' Objekte') + '</small>';
+        var t = objekte().some(function (o) { return adrTeile(o).ort === s && testObjekt(o); });
+        row.innerHTML = '<b>' + esc(s) + '</b>' + (t ? ' <b style="color:var(--gelb,#c90)">· mit Testgelände</b>' : '') + '<small>' + n + (n === 1 ? ' Objekt' : ' Objekte') + '</small>';
         row.onclick = function () {
           gewStadt = s; speicherSchreiben('pg-stadt', s);
           $('obj-stadt').value = s; box.style.display = 'none';
@@ -517,7 +518,7 @@
       box.innerHTML = '';
       liste.forEach(function (o) {
         var row = document.createElement('div'), l = lageZu(o);
-        row.innerHTML = '<b>' + esc(adrTeile(o).strasse) + '</b>' + (o.name ? ' · ' + esc(o.name) : '')
+        row.innerHTML = '<b>' + esc(adrTeile(o).strasse) + '</b>' + (o.name ? ' · ' + esc(o.name) : '') + (testObjekt(o) ? ' <b style="color:var(--gelb,#c90)">· TESTGELÄNDE</b>' : '')
           + '<small>Objekt ' + esc(o.kba) + (l ? ' · ' + entf(l.meter) : '') + '</small>';
         row.onclick = function () { objektSetzen(o); box.style.display = 'none'; };
         box.appendChild(row);
