@@ -331,9 +331,9 @@
 
   // ------------------------------------------------------------------ Ansicht: Erfassen
   var FOTO_SLOTS = [
-    { art: 'kennzeichen', titel: 'Kennzeichen', pflicht: true },
-    { art: 'gesamt', titel: 'Gesamtansicht Fahrzeug', pflicht: true },
-    { art: 'schild', titel: 'Beschilderung / Situation', pflicht: false }
+    { art: 'kennzeichen', titel: 'Kennzeichen (vorne und hinten)', pflicht: true, min: 2 },
+    { art: 'gesamt', titel: 'Gesamtansicht Fahrzeug', pflicht: true, min: 3 },
+    { art: 'schild', titel: 'Beschilderung / Situation', pflicht: false, min: 0 }
   ];
 
   function ansichtErfassen(fallId) {
@@ -371,7 +371,7 @@
     var slotsHtml = FOTO_SLOTS.map(function (s) {
       return '<div class="foto-slot" id="slot-' + s.art + '">'
         + '<div class="foto-slot-kopf"><div><b>' + esc(s.titel) + '</b><br><span class="pflicht" id="pf-' + s.art + '">'
-        + (s.pflicht ? 'Pflicht' : 'optional') + '</span></div>'
+        + (s.pflicht ? 'Pflicht: mind. ' + s.min + ' Fotos' : 'optional') + '</span></div>'
         + '<button type="button" class="kamera" data-art="' + s.art + '">📷 Foto</button></div>'
         + '<div class="vorschau" id="vs-' + s.art + '"></div></div>';
     }).join('');
@@ -695,13 +695,17 @@
         });
         var anz = (bestArten[s.art] || 0) + neueFotos.filter(function (f) { return f.art === s.art; }).length;
         var slot = $('slot-' + s.art), pf = $('pf-' + s.art);
-        slot.className = 'foto-slot' + (s.pflicht ? (anz ? ' ok' : ' fehlt') : (anz ? ' ok' : ''));
-        pf.className = 'pflicht' + (anz ? ' ok' : '');
-        pf.textContent = anz ? ('✓ ' + anz + (anz === 1 ? ' Foto' : ' Fotos')) : (s.pflicht ? 'Pflicht' : 'optional');
+        var genug = anz >= (s.min || 1);
+        slot.className = 'foto-slot' + (s.pflicht ? (genug ? ' ok' : ' fehlt') : (anz ? ' ok' : ''));
+        pf.className = 'pflicht' + (genug ? ' ok' : '');
+        pf.textContent = s.pflicht
+          ? (genug ? '✓ ' + anz + ' Fotos' : anz + ' von mind. ' + s.min + ' Fotos')
+          : (anz ? '✓ ' + anz + (anz === 1 ? ' Foto' : ' Fotos') : 'optional');
       });
       $('btn-weg').hidden = !(hatArt('kennzeichen') && hatArt('gesamt'));
     }
-    function hatArt(art) { return (bestArten[art] || 0) + neueFotos.filter(function (f) { return f.art === art; }).length > 0; }
+    function anzahlArt(art) { return (bestArten[art] || 0) + neueFotos.filter(function (f) { return f.art === art; }).length; }
+    function hatArt(art) { return anzahlArt(art) > 0; }
     Array.prototype.forEach.call(inhalt.querySelectorAll('button.kamera'), function (b) {
       b.onclick = function () {
         var art = b.dataset.art, slot = FOTO_SLOTS.filter(function (s) { return s.art === art; })[0];
@@ -787,8 +791,8 @@
       if (!gewTb) f.push('Tatbestand');
       var kz = kzBuild(); if (!kz || kz.length < 4) f.push('Kennzeichen');
       if (gewObjekt && !tatortVon(gewObjekt, '')) f.push('Tatort (Objekt ohne Adresse – bitte Büro informieren)');
-      if (!hatArt('kennzeichen')) f.push('Foto Kennzeichen');
-      if (!hatArt('gesamt')) f.push('Foto Gesamtansicht');
+      if (anzahlArt('kennzeichen') < 2) f.push('Fotos Kennzeichen vorne und hinten (mind. 2, vorhanden ' + anzahlArt('kennzeichen') + ')');
+      if (anzahlArt('gesamt') < 3) f.push('Fotos Gesamtansicht (mind. 3, vorhanden ' + anzahlArt('gesamt') + ')');
       return f;
     }
 
@@ -856,7 +860,8 @@
     $('btn-weg').onclick = function () {
       if (sperrePruefen()) return;
       if (standortSperre()) return;
-      var fehlt = pflichtPruefen();
+      // Fahrer faehrt weg: dann reicht je ein Foto Kennzeichen/Gesamt (es bleibt keine Zeit fuer alle)
+      var fehlt = pflichtPruefen().filter(function (x) { return x.indexOf('Fotos ') !== 0; });
       if (fehlt.length) { melde('Es fehlt: ' + fehlt.join(', '), 'fehler'); return; }
       sichern().then(function (id) {
         location.hash = '#fall/' + id;
