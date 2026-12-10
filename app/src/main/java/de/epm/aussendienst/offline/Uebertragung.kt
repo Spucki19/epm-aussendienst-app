@@ -153,7 +153,26 @@ class Uebertragung(private val ctx: Context) {
         put("korrektur_von", f.opt("korrektur_von"))
         put("ersetzt_durch", f.opt("ersetzt_durch"))
         put("offline_erfasst", true)
-        put("daten", f.getJSONObject("daten"))
+        val d = f.getJSONObject("daten")
+        put("daten", d)
+        // Felder in der Form, die Parkhub beim Eingang direkt auswertet (parkguard._payload_zu_daten)
+        val tatzeit = d.optString("tatzeit", "")                 // "2026-12-09T09:28"
+        put("kennzeichen", d.optString("kennzeichen", "").ifBlank { null } ?: JSONObject.NULL)
+        put("land", d.optString("land", "D").ifBlank { "D" })
+        put("tattag", tatzeit.take(10).ifBlank { null } ?: JSONObject.NULL)
+        put("tatzeit", (if (tatzeit.length >= 16) tatzeit.substring(11, 16) else "").ifBlank { null } ?: JSONObject.NULL)
+        put("objektnummer", d.optString("kba", "").ifBlank { null } ?: JSONObject.NULL)
+        put("tatbestaende", org.json.JSONArray().apply { d.optString("tatbestand", "").takeIf { it.isNotBlank() }?.let { put(it) } })
+        put("kennzeichenart", when (val a = d.optString("kennzeichen_art", "normal")) { "", "normal" -> "standard"; else -> a })
+        put("notiz", d.optString("notiz", ""))
+        put("tatort", d.optString("tatort", ""))
+        put("fahrzeug", d.optString("fahrzeug", ""))
+        put("beweismittel", "Foto")
+        put("zeugen", maNr ?: JSONObject.NULL)
+        d.optJSONObject("standort")?.let { put("standort", it) }
+        if (d.has("objekt_wahl")) put("objekt_wahl", d.opt("objekt_wahl"))
+        if (d.has("entfernung_m")) put("entfernung_m", d.opt("entfernung_m"))
+        if (d.optBoolean("testfall", false)) put("testfall", true)
         put("fotos", org.json.JSONArray().apply {
             for (p in ws.fotos(f.getString("id"))) put(JSONObject().apply {
                 put("id", p.getString("id")); put("art", p.getString("art")); put("sha256", p.getString("sha256"))
