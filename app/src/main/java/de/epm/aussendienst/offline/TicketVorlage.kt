@@ -57,8 +57,8 @@ object TicketVorlage {
         }
 
         val zahlnummer = nr.kassenzeichen
-        val ibanRoh = zahlung.optString("iban", "").replace(" ", "")
-        val ibanAnzeige = zahlung.optString("iban_anzeige", "").ifBlank { ibanRoh.chunked(4).joinToString(" ") }
+        val ibanRoh = zahlung.txt("iban", "").replace(" ", "")
+        val ibanAnzeige = zahlung.txt("iban_anzeige", "").ifBlank { ibanRoh.chunked(4).joinToString(" ") }
 
         val betragBlock = betrag?.let {
             """<div class="feld gross"><div class="k">Vertragsstrafe</div><div class="v">${"%.2f".format(Locale.GERMANY, it)} &euro;</div></div>"""
@@ -69,7 +69,7 @@ object TicketVorlage {
         val testBanner = if (test) """<div style="border:3px solid #000;padding:6px;margin:4px 0;text-align:center;font-weight:900;font-size:22px">TESTFALL<br><span style="font-size:14px">Nicht gültig – bitte nicht zahlen</span></div>""" else ""
 
         val giroBlock = if (!test && ibanRoh.isNotEmpty() && betrag != null) {
-            val svg = qrSvg(epcNutzlast(zahlung.optString("kontoinhaber", ""), ibanRoh, zahlung.optString("bic", ""), betrag!!, zahlnummer))
+            val svg = qrSvg(epcNutzlast(zahlung.txt("kontoinhaber", ""), ibanRoh, zahlung.txt("bic", ""), betrag!!, zahlnummer))
             """<hr class="hr"><div class="giro"><div class="txt">Zahlung bequem mit GiroCode:<br>Scannen Sie den Code mit Ihrer Banking-App.</div>$svg<div class="cap">&mdash; Zahlen mit GiroCode &mdash;</div></div>"""
         } else ""
 
@@ -90,14 +90,14 @@ object TicketVorlage {
             "BETRAG_BLOCK" to betragBlock,
             "ZAHLNUMMER" to esc(zahlnummer),
             "ZEUGE" to esc(if (nr.aktenzeichen.length >= 7) nr.aktenzeichen.substring(3, 7) else "–"),
-            "KONTOINHABER" to esc(zahlung.optString("kontoinhaber", "")),
+            "KONTOINHABER" to esc(zahlung.txt("kontoinhaber", "")),
             "IBAN" to esc(ibanAnzeige.ifBlank { "IBAN noch nicht hinterlegt" }),
-            "BIC_ZEILE" to zahlung.optString("bic", "").takeIf { it.isNotBlank() }?.let { "BIC ${esc(it)}<br>" }.orEmpty(),
-            "BANK" to esc(zahlung.optString("bank", "")),
+            "BIC_ZEILE" to zahlung.txt("bic", "").takeIf { it.isNotBlank() }?.let { "BIC ${esc(it)}<br>" }.orEmpty(),
+            "BANK" to esc(zahlung.txt("bank", "")),
             "GIRO_BLOCK" to giroBlock,
-            "ABSENDER" to esc(zahlung.optString("absender", "")),
-            "REGISTERINFO" to esc(zahlung.optString("registerinfo", "")),
-            "KONTAKT" to esc(zahlung.optString("kontakt", "")),
+            "ABSENDER" to esc(zahlung.txt("absender", "")),
+            "REGISTERINFO_ZEILE" to zahlung.txt("registerinfo", "").takeIf { it.isNotBlank() }?.let { "${esc(it)}<br>" }.orEmpty(),
+            "KONTAKT" to esc(zahlung.txt("kontakt", "")),
         )
         var html = vorlage
         for ((k, v) in werte) html = html.replace("{{$k}}", v)
@@ -110,6 +110,10 @@ object TicketVorlage {
         if (t.length < 16) return if (t.isBlank()) "–" else t
         return "${t.substring(8, 10)}.${t.substring(5, 7)}.${t.substring(0, 4)} ${t.substring(11, 16)} Uhr"
     }
+
+    /** optString liefert bei JSON-null den Text "null" – hier wird daraus ein leerer Wert. */
+    private fun JSONObject.txt(k: String, standard: String = ""): String =
+        if (!has(k) || isNull(k)) standard else optString(k, standard).let { if (it == "null") standard else it }
 
     private fun esc(s: String): String = s
         .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
