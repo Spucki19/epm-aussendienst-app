@@ -2,7 +2,7 @@
    Gleiches Design-System wie Parkflow (Dark Standard + Hell-Umschalter), fuers Handy zugeschnitten. */
 :root {
   --bg:#0b1211; --karte:#121c1a; --karte-2:#0e1716; --text:#e9f2ef; --leise:#8aa39b;
-  --linie:#223029; --linie-2:#1a2420; --hover:#17221f; --kopf:#0e1917;
+  --linie:#223029; --linie-2:#1a2420; --hover:#17221f; --kopf:linear-gradient(90deg,#013130,#032626);
   --akzent:#2fe3a3; --akzent-ink:#06241a; --akzent-linie:#1d6a51;
   --eingabe-bg:#0e1716; --eingabe-linie:#2a3a35; --fokus:#2fe3a3;
   --knopf-bg:#17302b; --knopf-linie:#26423b; --knopf-text:#e9f2ef;
@@ -13,7 +13,7 @@
 }
 html[data-theme="light"] {
   --bg:#f4f5f2; --karte:#ffffff; --karte-2:#ffffff; --text:#1d2420; --leise:#66706a;
-  --linie:#dfe3dc; --linie-2:#eef0ec; --hover:#fafbf9; --kopf:#17201b;
+  --linie:#dfe3dc; --linie-2:#eef0ec; --hover:#fafbf9; --kopf:#f5f9f9;
   --akzent:#2f6b3a; --akzent-ink:#ffffff; --akzent-linie:#7fbf86;
   --eingabe-bg:#ffffff; --eingabe-linie:#c9cfc6; --fokus:#6ea476;
   --knopf-bg:#ffffff; --knopf-linie:#b9c1b6; --knopf-text:#1d2420;
@@ -33,7 +33,18 @@ h2 { font-size: 16px; margin: 0 0 8px; }
 /* ---- Kopf + Navigation ---- */
 .kopf { position: sticky; top: 0; z-index: 20; background: var(--kopf); color: #fff; }
 .kopf-zeile { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px 6px; gap: 10px; }
-.marke { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 18px; }
+.marke { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 18px; min-width: 0; }
+/* ParkGuard V3: Dark = breiter Header, Hell/Outdoor = helles quadratisches Logo. Nur Hoehe setzen -> Seitenverhaeltnis bleibt. */
+.marke img { height: 42px; width: auto; display: block; }
+.marke .logo-hell { display: none; height: 46px; }
+html[data-theme="light"] .marke .logo-dunkel { display: none; }
+html[data-theme="light"] .marke .logo-hell { display: block; }
+html[data-theme="light"] .kopf { color: #12302a; border-bottom: 1px solid #dfe8e6; }
+html[data-theme="light"] .kopf-rechts { color: #3d5a52; }
+html[data-theme="light"] .kopf-rechts button, html[data-theme="light"] .kopf-rechts a { color: #12302a !important; border-color: #b9cdc7; }
+html[data-theme="light"] .tabs a { color: #2f4a43; }
+html[data-theme="light"] .tabs a.aktiv { background: #e3efe9; color: #0b3b2f; }
+html[data-theme="light"] .tabs .zahl { background: #1f7a4d; }
 .marke .guard { color: var(--akzent); }
 .kopf-rechts { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #9fbdb3; }
 .kopf-rechts button { background: none; border: 1px solid #26423b; color: #cfe3dc; border-radius: 8px; padding: 5px 9px; font-size: 13px; }
